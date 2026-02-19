@@ -1,0 +1,671 @@
+# 项目管理系统 RESTful API 文档
+
+## 1. API 基础信息
+
+### Base URL
+```
+https://api.project-management.com/v1
+```
+
+### 认证方式
+- 使用 Bearer Token 认证
+- 在请求头中携带：`Authorization: Bearer <access_token>`
+- Token 通过登录接口获取，有效期为 2 小时
+- 可通过刷新 Token 接口续期
+
+### 响应格式
+所有接口均返回 JSON 格式数据，包含以下字段：
+
+**成功响应示例：**
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    // 实际数据
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+**错误响应示例：**
+```json
+{
+  "code": 400,
+  "message": "Invalid request parameters",
+  "errors": [
+    {
+      "field": "email",
+      "message": "Email format is invalid"
+    }
+  ],
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 2. 认证接口
+
+### 2.1 用户注册
+**POST** `/auth/register`
+
+**请求体：**
+```json
+{
+  "username": "john_doe",
+  "email": "john@example.com",
+  "password": "SecurePass123!",
+  "full_name": "John Doe",
+  "role": "member" // 可选值: admin, manager, member
+}
+```
+
+**响应：**
+```json
+{
+  "code": 201,
+  "message": "User registered successfully",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "created_at": "2024-01-15T10:30:00Z"
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 2.2 用户登录
+**POST** `/auth/login`
+
+**请求体：**
+```json
+{
+  "email": "john@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Login successful",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 7200,
+    "user": {
+      "id": "user_123",
+      "username": "john_doe",
+      "email": "john@example.com",
+      "full_name": "John Doe",
+      "role": "member"
+    }
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 2.3 刷新 Token
+**POST** `/auth/refresh`
+
+**请求头：**
+```
+Authorization: Bearer <refresh_token>
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Token refreshed successfully",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 7200
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 3. 用户管理接口
+
+### 3.1 获取用户列表
+**GET** `/users`
+
+**查询参数：**
+- `page` (可选): 页码，默认 1
+- `limit` (可选): 每页数量，默认 20，最大 100
+- `role` (可选): 按角色过滤
+- `search` (可选): 搜索用户名或邮箱
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "items": [
+      {
+        "id": "user_123",
+        "username": "john_doe",
+        "email": "john@example.com",
+        "full_name": "John Doe",
+        "role": "member",
+        "status": "active",
+        "created_at": "2024-01-15T10:30:00Z",
+        "updated_at": "2024-01-15T10:30:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 150,
+      "page": 1,
+      "limit": 20,
+      "total_pages": 8
+    }
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 3.2 获取单个用户
+**GET** `/users/{user_id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "status": "active",
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 3.3 更新用户信息
+**PUT** `/users/{user_id}`
+
+**请求体：**
+```json
+{
+  "full_name": "John Doe Updated",
+  "role": "manager"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "User updated successfully",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe Updated",
+    "role": "manager",
+    "status": "active",
+    "updated_at": "2024-01-15T10:35:00Z"
+  },
+  "timestamp": "2024-01-15T10:35:00Z"
+}
+```
+
+### 3.4 删除用户
+**DELETE** `/users/{user_id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "User deleted successfully",
+  "data": null,
+  "timestamp": "2024-01-15T10:40:00Z"
+}
+```
+
+## 4. 项目管理接口
+
+### 4.1 创建项目
+**POST** `/projects`
+
+**请求体：**
+```json
+{
+  "name": "Website Redesign",
+  "description": "Redesign company website with modern UI/UX",
+  "status": "planning", // planning, active, on_hold, completed, cancelled
+  "start_date": "2024-02-01",
+  "end_date": "2024-06-30",
+  "budget": 50000,
+  "manager_id": "user_123"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 201,
+  "message": "Project created successfully",
+  "data": {
+    "id": "proj_456",
+    "name": "Website Redesign",
+    "description": "Redesign company website with modern UI/UX",
+    "status": "planning",
+    "start_date": "2024-02-01",
+    "end_date": "2024-06-30",
+    "budget": 50000,
+    "manager_id": "user_123",
+    "created_by": "user_123",
+    "created_at": "2024-01-15T11:00:00Z",
+    "updated_at": "2024-01-15T11:00:00Z"
+  },
+  "timestamp": "2024-01-15T11:00:00Z"
+}
+```
+
+### 4.2 获取项目列表
+**GET** `/projects`
+
+**查询参数：**
+- `page` (可选): 页码
+- `limit` (可选): 每页数量
+- `status` (可选): 按状态过滤
+- `manager_id` (可选): 按项目经理过滤
+- `search` (可选): 搜索项目名称
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "items": [
+      {
+        "id": "proj_456",
+        "name": "Website Redesign",
+        "description": "Redesign company website with modern UI/UX",
+        "status": "planning",
+        "progress": 0,
+        "start_date": "2024-02-01",
+        "end_date": "
+
+"2024-06-30",
+        "estimated_hours": 320,
+        "actual_hours": 0
+    },
+    {
+        "id": "task_002",
+        "name": "UI/UX 设计",
+        "description": "完成项目主要界面的高保真原型设计与用户流程规划。",
+        "assignee_id": "user_002",
+        "status": "in_progress",
+        "progress": 60,
+        "start_date": "2024-03-15",
+        "end_date": "2024-05-15",
+        "estimated_hours": 200,
+        "actual_hours": 120
+    },
+    {
+        "id": "task_003",
+        "name": "后端 API 开发",
+        "description": "实现用户管理、任务创建与分配等核心业务接口。",
+        "assignee_id": "user_003",
+        "status": "not_started",
+        "progress": 0,
+        "start_date": "2024-05-01",
+        "end_date": "2024-07-31",
+        "estimated_hours": 400,
+        "actual_hours": 0
+    }
+]
+```
+
+### 错误响应
+当请求无法被成功处理时，API 将返回一个包含错误信息的 JSON 对象。
+
+**通用错误格式**
+```json
+{
+    "error": {
+        "code": "ERROR_CODE",
+        "message": "A human-readable description of the error.",
+        "details": {} // 可选，包含更具体的错误信息
+    }
+}
+```
+
+**常见 HTTP 状态码与错误码**
+- `400 Bad Request`: 请求参数无效。
+    - `INVALID_PARAMETER`: 某个请求参数格式错误或缺失。
+    - `VALIDATION_FAILED`: 请求体数据验证失败。
+- `401 Unauthorized`: 请求未提供有效的身份认证凭证。
+    - `MISSING_TOKEN`: 请求头中未包含 `Authorization`。
+    - `INVALID_TOKEN`: 提供的 Token 无效或已过期。
+- `403 Forbidden`: 认证成功但权限不足，无法访问该资源。
+    - `INSUFFICIENT_PERMISSIONS`: 用户角色无权执行此操作。
+- `404 Not Found`: 请求的资源不存在。
+    - `RESOURCE_NOT_FOUND`: 指定的 `project_id` 或 `task_id` 不存在。
+- `409 Conflict`: 请求与服务器的当前状态冲突。
+    - `RESOURCE_CONFLICT`: 尝试创建已存在的资源（如项目名称重复）。
+- `429 Too Many Requests`: 客户端请求频率超出限制。
+    - `RATE_LIMIT_EXCEEDED`: 请在 `Retry-After` 头指示的时间后重试。
+- `500 Internal Server Error`: 服务器内部错误。
+    - `INTERNAL_ERROR`: 请稍后重试或联系系统管理员。
+
+---
+
+## 4. 项目资源管理
+
+### 4.1 获取项目列表
+获取当前用户有权限访问的所有项目列表，支持分页、筛选和排序。
+
+**Endpoint**
+```
+GET /api/v1/projects
+```
+
+**Query Parameters**
+| 参数名 | 类型 | 必填 | 描述 | 示例 |
+| :--- | :--- | :--- | :--- | :--- |
+| `status` | string | 否 | 按项目状态筛选。可选值：`planning`, `active`, `on_hold`, `completed`, `cancelled`。 | `status=active` |
+| `owner_id` | string | 否 | 按项目负责人ID筛选。 | `owner_id=user_001` |
+| `page` | integer | 否 | 页码，从1开始。默认为1。 | `page=2` |
+| `limit` | integer | 否 | 每页项目数量。默认为20，最大100。 | `limit=50` |
+| `sort_by` | string | 否 | 排序字段。可选值：`name`, `created_at`, `updated_at`, `start_date`。默认为 `created_at`。 | `sort_by=name` |
+| `order` | string | 否 | 排序顺序。`asc` 或 `desc`。默认为 `desc`。 | `order=asc` |
+
+**成功响应 (`200 OK`)**
+返回一个包含项目列表和分页信息的对象。
+```json
+{
+    "data": [
+        {
+            "id": "proj_001",
+            "name": "Website Redesign",
+            "description": "Redesign of the company's main website.",
+            "status": "active",
+            "owner_id": "user_001",
+            "created_at": "2024-01-10T08:30:00Z",
+            "updated_at": "2024-03-20T14:15:00Z"
+        }
+        // ... 更多项目
+    ],
+    "pagination": {
+        "page": 1,
+        "limit": 20,
+        "total_items": 45,
+        "total_pages": 3,
+        "has_next": true,
+        "has_prev": false
+    }
+}
+```
+
+**错误响应**
+- `400 Bad Request`: 查询参数无效。
+- `500 Internal Server Error`: 服务器内部错误。
+
+### 4.2 创建新项目
+创建一个新的项目。
+
+**Endpoint**
+```
+POST /api/v1/projects
+```
+
+**请求头**
+必须包含有效的 `Authorization` 头（Bearer Token）。
+
+**请求体 (application/json)**
+| 字段名 | 类型 | 必填 | 描述 | 约束 |
+| :--- | :--- | :--- | :--- | :--- |
+| `name` | string | 是 | 项目名称。 | 长度 1-100 字符。 |
+| `description` | string | 否 | 项目描述。 | 长度不超过 1000 字符。 |
+| `status` | string | 否 | 项目初始状态。 | 必须为 `planning`, `active`, `on_hold` 之一。默认为 `planning`。 |
+| `start_date` | string | 否 | 计划开始日期。 | ISO 8601 格式 (YYYY-MM-DD)。 |
+| `end_date` | string | 否 | 计划结束日期。 | ISO 8601 格式 (YYYY-MM-DD)，必须晚于或等于 `start_date`。 |
+
+**请求示例**
+```json
+{
+    "name": "Mobile App Launch",
+    "description": "Development and launch of the new customer-facing mobile application.",
+    "status": "planning",
+    "start_date": "2024-04-01",
+    "end_date": "2024-09-30"
+}
+```
+
+**成功响应 (`201 Created`)**
+返回新创建的项目对象，包含系统生成的 `id` 和 `created_at` 等字段。
+```json
+{
+    "data": {
+        "id": "proj_00N",
+        "name": "Mobile App Launch",
+        "description": "Development and launch of the new customer-facing mobile application.",
+        "status": "planning",
+        "owner_id": "user_001", // 创建者自动成为负责人
+        "start_date": "2024-04-01",
+        "end_date": "2024-09-30",
+        "created_at": "2024-03-25T10:00:00Z",
+        "updated_at": "2024-03-25T10:00:00Z"
+    }
+}
+```
+
+**错误响应**
+- `400 Bad Request`: 请求体数据无效或验证失败（如日期逻辑错误）。
+- `401 Unauthorized`: 未认证。
+- `409 Conflict`: 项目名称可能已存在。
+- `500 Internal Server Error`: 服务器内部错误。
+
+### 4. 获取项目列表 `GET /api/v1/projects`
+
+此接口用于获取当前用户有权限访问的项目列表，支持分页、筛选和排序。
+
+#### 请求
+*   **URL**: `/api/v1/projects`
+*   **Method**: `GET`
+*   **Headers**:
+    *   `Authorization: Bearer <access_token>` (必需)
+*   **Query Parameters**:
+    *   `page` (可选，整数，默认值: `1`): 页码。
+    *   `limit` (可选，整数，默认值: `20`，最大值: `100`): 每页项目数量。
+    *   `name` (可选，字符串): 按项目名称模糊查询。
+    *   `owner_id` (可选，字符串): 按项目所有者ID精确查询。
+    *   `sort_by` (可选，字符串): 排序字段，可选值：`created_at`（创建时间，默认）、`updated_at`（更新时间）、`name`（项目名称）。
+    *   `order` (可选，字符串): 排序顺序，可选值：`asc`（升序，默认）、`desc`（降序）。
+
+#### 响应
+*   **成功响应 (`200 OK`)**
+    ```json
+    {
+      "data": [
+        {
+          "id": "proj_abc123def456",
+          "name": "电商平台后端",
+          "description": "重构核心交易系统",
+          "owner_id": "user_789ghi012jkl",
+          "owner_name": "张三",
+          "created_at": "2023-10-01T08:30:00Z",
+          "updated_at": "2023-10-05T14:20:00Z"
+        },
+        // ... 更多项目
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 20,
+        "total_items": 125,
+        "total_pages": 7,
+        "has_next": true,
+        "has_prev": false
+      }
+    }
+    ```
+*   **错误响应**
+    *   `401 Unauthorized`: 未认证或Token无效。
+    *   `500 Internal Server Error`: 服务器内部错误。
+
+---
+
+### 5. 获取单个项目详情 `GET /api/v1/projects/{project_id}`
+
+此接口用于获取指定项目的详细信息。
+
+#### 请求
+*   **URL**: `/api/v1/projects/{project_id}`
+*   **Method**: `GET`
+*   **Headers**:
+    *   `Authorization: Bearer <access_token>` (必需)
+*   **Path Parameters**:
+    *   `project_id` (必需，字符串): 项目的唯一标识符。
+
+#### 响应
+*   **成功响应 (`200 OK`)**
+    ```json
+    {
+      "data": {
+        "id": "proj_abc123def456",
+        "name": "电商平台后端",
+        "description": "重构核心交易系统",
+        "owner_id": "user_789ghi012jkl",
+        "owner_name": "张三",
+        "created_at": "2023-10-01T08:30:00Z",
+        "updated_at": "2023-10-05T14:20:00Z",
+        "member_count": 8,
+        "api_count": 23
+      }
+    }
+    ```
+*   **错误响应**
+    *   `401 Unauthorized`: 未认证或Token无效。
+    *   `403 Forbidden`: 当前用户无权访问此项目。
+    *   `404 Not Found`: 指定的项目不存在。
+    *   `500 Internal Server Error`: 服务器内部错误。
+
+---
+
+### 6. 更新项目信息 `PUT /api/v1/projects/{project_id}`
+
+此接口用于更新指定项目的基本信息（如名称、描述）。
+
+#### 请求
+*   **URL**: `/api/v1/projects/{project_id}`
+*   **Method**: `PUT`
+*   **Headers**:
+    *   `Authorization: Bearer <access_token>` (必需)
+    *   `Content-Type: application/json` (必需)
+*   **Path Parameters**:
+    *   `project_id` (必需，字符串): 项目的唯一标识符。
+*   **Request Body**:
+    ```json
+    {
+      "name": "电商平台后端V2.0", // 可选，新项目名称
+      "description": "重构核心交易系统与用户中心" // 可选，新项目描述
+    }
+    ```
+    **注意**: 请求体至少需要包含 `name` 或 `description` 中的一个字段。
+
+#### 响应
+*   **成功响应 (`200 OK`)**
+    ```json
+    {
+      "data": {
+        "id": "proj_abc123def456",
+        "name": "电商平台后端V2.0",
+        "description": "重构核心交易系统与用户中心",
+        "owner_id": "user_789ghi012jkl",
+        "owner_name": "张三",
+        "created_at": "2023-10-01T08:30:00Z",
+        "updated_at": "2023-10-10T10:00:00Z" // 更新时间已改变
+      }
+    }
+    ```
+*   **错误响应**
+    *   `400 Bad Request`: 请求体格式错误或验证失败（例如，名称过短）。
+    *   `401 Unauthorized`: 未认证或Token无效。
+    *   `403 Forbidden`: 当前用户不是项目所有者，无权修改。
+    *   `404 Not Found`: 指定的项目不存在。
+    *   `409 Conflict`: 新项目名称与现有项目冲突。
+    *   `500 Internal Server Error`: 服务器内部错误。
+
+---
+
+### 7. 删除项目 `DELETE /api/v1/projects/{project_id}`
+
+此接口用于删除指定的项目及其所有关联数据（API文档、成员关系等）。此操作不可逆。
+
+#### 请求
+*   **URL**: `/api/v1/projects/{project_id}`
+*   **Method**: `DELETE`
+*   **Headers**:
+    *   `Authorization: Bearer <access_token>` (必需)
+*   **Path Parameters**:
+    *   `project_id` (必需，字符串): 项目的唯一标识符。
+
+#### 响应
+*   **成功响应 (`204 No Content`)**
+    *   响应体为空，表示删除成功。
+*   **错误响应**
+    *   `401 Unauthorized`: 未认证或Token无效。
+    *   `403 Forbidden`: 当前用户不是项目所有者，无权删除。
+    *   `404 Not Found`: 指定的项目不存在。
+    *   `500 Internal Server Error`: 服务器内部错误。
+
+---
+
+### 8. 管理项目成员 `POST /api/v1/projects/{project_id}/members`
+
+此接口用于向项目添加新成员或更新现有成员角色。
+
+#### 请求
+*   **URL**: `/api/v1/projects/{project_id}/members`
+*   **Method**: `POST`
+*   **Headers**:
+    *   `Authorization: Bearer <access_token>` (必需)
+    *   `Content-Type: application/json` (必需)
+*   **Path Parameters**:
+    *   `project_id` (必需，字符串): 项目的唯一标识符。
+*   **Request Body**:
+    ```json
+    {
+      "user_id": "user_xyz789abc456", // 必需，要添加或更新的用户ID
+      "role": "developer" // 必需，成员角色。可选值：`owner`（所有者，唯一），`admin`（管理员），`developer`（开发者），`viewer`（观察者）
+    }
+    ```
+
+#### 响应
+*   **成功响应 (`200 OK` 或 `201 Created`)**
+    *   如果用户是新加入项目，返回 `201 Created`。
+    *   如果是更新现有成员角色，返回 `200 OK`。
+    ```json
+    {
+      "data": {
+        "user_id": "user_xyz789abc456",
+        "user_name": "李四",
+        "project_id": "proj_abc123def456",
+        "role": "developer",
+        "joined_at": "2023-10-10T11:00:00Z"
+      }
+    }
+    ```
+*   **错误响应**
+    *   `400 Bad Request`: 请求体格式错误或角色值无效。
+    *   `401 Unauthorized`: 未认证或Token无效。
+    *   `403 Forbidden`: 当前用户无权管理项目成员（需要`admin`或`owner`角色）。
+    *   `404 Not Found`: 指定的项目或用户不存在。
+    *   `409 Conflict`: 尝试将项目唯一所有者的角色修改为非`owner`，或尝试添加第二个`owner`。
+    *   `500 Internal Server Error`: 服务器内部错误。

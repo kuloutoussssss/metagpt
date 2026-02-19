@@ -1,0 +1,59 @@
+version: '3.8'
+
+services:
+  metagpt:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: metagpt-app
+    ports:
+      - "8000:8000"
+    environment:
+      # Redis配置 - 连接外部Redis容器
+      - REDIS_HOST=${REDIS_HOST:-host.docker.internal}
+      - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+
+      # LLM配置
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_API_BASE=${OPENAI_API_BASE:-https://api.openai.com/v1}
+      - OPENAI_MODELS=${OPENAI_MODELS:-gpt-3.5-turbo}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - DEEPSEEK_API_BASE=${DEEPSEEK_API_BASE:-https://api.deepseek.com/v1}
+      - DEEPSEEK_MODELS=${DEEPSEEK_MODELS:-deepseek-chat}
+
+      # CORS配置
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8000,http://localhost}
+
+      # 会议系统配置
+      - MEETING_INTERVAL=180
+      - MEETING_CACHE_TTL=120
+      - ENABLE_MEETING_MAKEUP=true
+
+      # Python配置
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./projects:/app/projects
+      - ./data:/app/data
+      - ./logs:/app/logs
+    networks:
+      - metagpt-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/api/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 4G
+        reservations:
+          cpus: '1.0'
+          memory: 2G
+
+networks:
+  metagpt-network:
+    driver: bridge

@@ -1,0 +1,1088 @@
+```python
+"""
+通用工具函数模块
+包含认证、ID生成、日期格式化、分页等常用功能
+"""
+
+import os
+import uuid
+import hashlib
+import secrets
+import string
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple, TypeVar, Generic
+from dataclasses import dataclass, asdict
+
+try:
+    import bcrypt
+    BCRYPT_AVAILABLE = True
+except ImportError:
+    BCRYPT_AVAILABLE = False
+    print("警告: bcrypt 未安装，密码哈希功能将不可用。请安装: pip install bcrypt")
+
+# 类型变量
+T = TypeVar('T')
+
+
+def generate_token(length: int = 32) -> str:
+    """
+    生成安全的随机令牌
+    
+    Args:
+        length: 令牌长度，默认32个字符
+        
+    Returns:
+        随机生成的令牌字符串
+        
+    Raises:
+        ValueError: 如果长度小于1
+        
+    Example:
+        >>> token = generate_token(32)
+        >>> len(token) == 32
+        True
+    """
+    if length < 1:
+        raise ValueError("令牌长度必须大于0")
+    
+    # 使用 secrets 模块生成加密安全的随机字符串
+    alphabet = string.ascii_letters + string.digits
+    token = ''.join(secrets.choice(alphabet) for _ in range(length))
+    return token
+
+
+def hash_password(password: str) -> str:
+    """
+    使用 bcrypt 对密码进行安全哈希
+    
+    Args:
+        password: 明文密码
+        
+    Returns:
+        哈希后的密码字符串
+        
+    Raises:
+        RuntimeError: 如果 bcrypt 未安装
+        
+    Example:
+        >>> hashed = hash_password("my_password")
+        >>> isinstance(hashed, str)
+        True
+    """
+    if not BCRYPT_AVAILABLE:
+        raise RuntimeError(
+            "bcrypt 未安装，无法使用密码哈希功能。请安装: pip install bcrypt"
+        )
+    
+    if not password:
+        raise ValueError("密码不能为空")
+    
+    # 将密码编码为字节
+    password_bytes = password.encode('utf-8')
+    
+    # 生成盐并哈希密码
+    salt = bcrypt.gensalt()
+    hashed_bytes = bcrypt.hashpw(password_bytes, salt)
+    
+    # 返回解码后的字符串
+    return hashed_bytes.decode('utf-8')
+
+
+def verify_password(password: str, hashed_password: str) -> bool:
+    """
+    验证密码是否与哈希值匹配
+    
+    Args:
+        password: 待验证的明文密码
+        hashed_password: 存储的哈希密码
+        
+    Returns:
+        如果密码匹配返回 True，否则返回 False
+        
+    Raises:
+        RuntimeError: 如果 bcrypt 未安装
+        
+    Example:
+        >>> hashed = hash_password("my_password")
+        >>> verify_password("my_password", hashed)
+        True
+        >>> verify_password("wrong_password", hashed)
+        False
+    """
+    if not BCRYPT_AVAILABLE:
+        raise RuntimeError(
+            "bcrypt 未安装，无法使用密码验证功能。请安装: pip install bcrypt"
+        )
+    
+    if not password or not hashed_password:
+        return False
+    
+    try:
+        password_bytes = password.encode('utf-8')
+        hashed_bytes = hashed_password.encode('utf-8')
+        
+        # 使用 bcrypt 验证密码
+        return bcrypt.checkpw(password_bytes, hashed_bytes)
+    except (ValueError, TypeError):
+        # 处理无效的哈希格式
+        return False
+
+
+def format_datetime(
+    dt: datetime, 
+    format_str: str = "%Y-%m-%d %H:%M:%S",
+    timezone: Optional[str] = None
+) -> str:
+    """
+    格式化日期时间对象
+    
+    Args:
+        dt: 日期时间对象
+        format_str: 格式化字符串，默认为 "%Y-%m-%d %H:%M:%S"
+        timezone: 时区信息（需要 pytz 支持）
+        
+    Returns:
+        格式化后的日期时间字符串
+        
+    Example:
+        >>> from datetime import datetime
+        >>> dt = datetime(2023, 12, 25, 10, 30, 0)
+        >>> format_datetime(dt)
+        '2023-12-25 10:30:00'
+        >>> format_datetime(dt, "%Y/%m/%d")
+        '2023/12/25'
+    """
+    if not isinstance(dt, datetime):
+        raise TypeError("dt 参数必须是 datetime 对象")
+    
+    if timezone:
+        try:
+            import pytz
+            if isinstance(timezone, str):
+                tz = pytz.timezone(timezone)
+            else:
+                tz = timezone
+            dt = dt.astimezone(tz)
+        except ImportError:
+            print("警告: pytz 未安装，时区转换功能将不可用。请安装: pip install pytz")
+        except Exception as e:
+            print(f"时区转换错误: {e}")
+    
+    return dt.strftime(format_str)
+
+
+def generate_id(prefix: str = "", length: int = 8) -> str:
+    """
+    生成唯一ID
+    
+    Args:
+        prefix: ID前缀，默认为空
+        length: 随机部分长度，默认为8个字符
+        
+    Returns:
+        唯一ID字符串
+        
+    Example:
+        >>> id1 = generate_id("user")
+        >>> id1.startswith("user_")
+        True
+        >>> id2 = generate_id()
+        >>> len(id2) >= 8
+        True
+    """
+    if length < 1:
+        raise ValueError("长度必须大于0")
+    
+    # 生成UUID并取前length个字符
+    uuid_str = str(uuid.uuid4()).replace('-', '')
+    random_part = uuid_str[:length]
+    
+    # 添加前缀
+    if prefix:
+        return f"{prefix}_{random_part}"
+    return random_part
+
+
+@dataclass
+class PaginatedResponse(Generic[T]):
+    """
+    分页响应数据类
+    
+    Attributes:
+        items: 当前页的数据项列表
+        total: 总数据项数
+        page: 当前页码（从1开始）
+        per_page: 每页数据项数
+        total_pages: 总页数
+        has_next: 是否有下一页
+        has_prev: 是否有上一页
+    """
+    items: List[T]
+    total: int
+    page: int
+    per_page: int
+    
+    @property
+    def total_pages(self) -> int:
+        """计算总页数"""
+        if self.per_page == 0:
+            return 0
+        return (self.total + self.per_page - 1) // self.per_page
+    
+    @property
+    def has_next(self) -> bool:
+        """检查是否有下一页"""
+        return self.page < self.total_pages
+    
+    @property
+    def has_prev(self) -> bool:
+        """检查是否有上一页"""
+        return self.page > 1
+    
+    @property
+    def offset(self) -> int:
+        """计算偏移量"""
+        return (self.page - 1) * self.per_page
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """
+        将分页响应转换为字典
+        
+        Returns:
+            包含分页信息的字典
+        """
+        return {
+            "items": self.items,
+            "total": self.total,
+            "page": self.page,
+            "per_page": self.per_page,
+            "total_pages": self.total_pages,
+            "has_next": self.has_next,
+            "has_prev": self.has_prev,
+            "offset": self.offset
+        }
+    
+    @classmethod
+    def create(
+        cls, 
+        items: List[T], 
+        total: int, 
+        page: int, 
+        per_page: int
+    ) -> 'PaginatedResponse[T]':
+        """
+        创建分页响应
+        
+        Args:
+            items: 当前页的数据项
+            total: 总数据项数
+            page: 当前页码
+            per_page: 每页数据项数
+            
+        Returns:
+            分页响应对象
+        """
+        if page < 1:
+            page = 1
+        if per_page < 0:
+            per_page = 0
+            
+        return cls(
+            items=items,
+            total=total,
+            page=page,
+            per_page=per_page
+        )
+    
+    @classmethod
+    def from_query(
+        cls,
+        query: List[T],
+        page: int = 1,
+        per_page: int = 20
+    ) -> 'PaginatedResponse[T]':
+        """
+        从查询结果创建分页响应
+        
+        Args:
+            query: 所有数据项的列表
+            page: 当前页码
+            per_page: 每页数据项数
+            
+        Returns:
+            分页响应对象
+        """
+        if not query:
+            return cls.create([], 0, page, per_page)
+        
+        total = len(query)
+        
+        if per_page <= 0:
+            return cls.create(query, total, page, per_page)
+        
+        # 计算分页
+        start_idx = (page - 1) * per_page
+        end_idx = start_idx + per_page
+        
+        # 防止索引越
+
+界
+        if end_idx > len(items):
+            end_idx = len(items)
+        
+        # 返回当前页的数据和总页数
+        paginated_items = items[start_idx:end_idx]
+        total_pages = (len(items) + per_page - 1) // per_page
+        
+        return paginated_items, total_pages
+    except Exception as e:
+        raise ValueError(f"分页处理失败: {str(e)}")
+
+# 使用示例
+if __name__ == "__main__":
+    # 模拟数据
+    data = [f"Item {i}" for i in range(1, 101)]
+    
+    # 测试分页
+    page1, total_pages1 = paginate(data, page=1, per_page=10)
+    print(f"第1页: {page1}, 总页数: {total_pages1}")
+    
+    page5, total_pages5 = paginate(data, page=5, per_page=20)
+    print(f"第5页: {page5}, 总页数: {total_pages5}")
+    
+    # 测试边界情况
+    try:
+        paginate(data, page=0, per_page=10)
+    except ValueError as e:
+        print(f"错误测试: {e}")
+
+```python
+def paginate(data, page=0, per_page=10):
+    """
+    对数据进行分页处理
+    
+    Args:
+        data: 要分页的数据列表或可迭代对象
+        page: 页码，从0开始（默认：0）
+        per_page: 每页显示的数量（默认：10）
+    
+    Returns:
+        tuple: (当前页数据, 总页数, 总数据量, 当前页码)
+    
+    Raises:
+        ValueError: 当页码或每页数量无效时
+        TypeError: 当数据不是可迭代对象时
+    
+    Examples:
+        >>> data = list(range(100))
+        >>> page_data, total_pages, total_items, current_page = paginate(data, page=2, per_page=20)
+        >>> print(f"第{current_page+1}页，共{total_pages}页，本页{len(page_data)}条数据")
+    """
+    # 参数验证
+    if not hasattr(data, '__iter__'):
+        raise TypeError("data参数必须是可迭代对象")
+    
+    if page < 0:
+        raise ValueError("页码不能为负数")
+    
+    if per_page <= 0:
+        raise ValueError("每页数量必须大于0")
+    
+    # 转换为列表以确保可以计算长度和切片
+    data_list = list(data)
+    total_items = len(data_list)
+    
+    # 计算总页数
+    total_pages = (total_items + per_page - 1) // per_page if total_items > 0 else 1
+    
+    # 检查页码是否超出范围
+    if total_items > 0 and page >= total_pages:
+        raise ValueError(f"页码{page}超出范围，有效页码为0-{total_pages-1}")
+    
+    # 计算切片范围
+    start_idx = page * per_page
+    end_idx = start_idx + per_page
+    
+    # 获取当前页数据
+    current_page_data = data_list[start_idx:end_idx]
+    
+    return current_page_data, total_pages, total_items, page
+
+
+def paginate_with_metadata(data, page=0, per_page=10):
+    """
+    分页数据并返回详细的元数据信息
+    
+    Args:
+        data: 要分页的数据列表或可迭代对象
+        page: 页码，从0开始（默认：0）
+        per_page: 每页显示的数量（默认：10）
+    
+    Returns:
+        dict: 包含分页数据和详细元数据的字典
+    
+    Examples:
+        >>> data = list(range(50))
+        >>> result = paginate_with_metadata(data, page=1, per_page=20)
+        >>> print(result['metadata'])
+    """
+    try:
+        page_data, total_pages, total_items, current_page = paginate(data, page, per_page)
+        
+        return {
+            'data': page_data,
+            'metadata': {
+                'current_page': current_page,
+                'per_page': per_page,
+                'total_pages': total_pages,
+                'total_items': total_items,
+                'has_previous': current_page > 0,
+                'has_next': current_page < total_pages - 1,
+                'start_index': current_page * per_page,
+                'end_index': min((current_page + 1) * per_page, total_items)
+            }
+        }
+    except (ValueError, TypeError) as e:
+        # 记录错误并返回空结果
+        import logging
+        logging.error(f"分页失败: {e}")
+        return {
+            'data': [],
+            'metadata': {
+                'current_page': page,
+                'per_page': per_page,
+                'total_pages': 0,
+                'total_items': 0,
+                'has_previous': False,
+                'has_next': False,
+                'start_index': 0,
+                'end_index': 0,
+                'error': str(e)
+            }
+        }
+
+
+class Paginator:
+    """
+    分页器类，提供更灵活的分页功能
+    """
+    
+    def __init__(self, data, per_page=10):
+        """
+        初始化分页器
+        
+        Args:
+            data: 要分页的数据
+            per_page: 每页显示数量
+        """
+        self.data = list(data)
+        self.per_page = per_page
+        self.total_items = len(self.data)
+        self.total_pages = (self.total_items + per_page - 1) // per_page if self.total_items > 0 else 1
+    
+    def get_page(self, page):
+        """
+        获取指定页码的数据
+        
+        Args:
+            page: 页码（从0开始）
+        
+        Returns:
+            Page对象
+        """
+        if page < 0 or (self.total_items > 0 and page >= self.total_pages):
+            raise ValueError(f"页码{page}超出范围")
+        
+        return Page(self, page)
+    
+    def __len__(self):
+        """返回总页数"""
+        return self.total_pages
+    
+    def __iter__(self):
+        """迭代所有页"""
+        for page_num in range(self.total_pages):
+            yield self.get_page(page_num)
+
+
+class Page:
+    """
+    单页数据封装类
+    """
+    
+    def __init__(self, paginator, page_num):
+        self.paginator = paginator
+        self.page_num = page_num
+        self.start_index = page_num * paginator.per_page
+        self.end_index = min(self.start_index + paginator.per_page, paginator.total_items)
+        self._data = None
+    
+    @property
+    def data(self):
+        """当前页数据（延迟加载）"""
+        if self._data is None:
+            self._data = self.paginator.data[self.start_index:self.end_index]
+        return self._data
+    
+    @property
+    def has_previous(self):
+        """是否有上一页"""
+        return self.page_num > 0
+    
+    @property
+    def has_next(self):
+        """是否有下一页"""
+        return self.page_num < self.paginator.total_pages - 1
+    
+    @property
+    def previous_page(self):
+        """获取上一页对象"""
+        if self.has_previous:
+            return self.paginator.get_page(self.page_num - 1)
+        return None
+    
+    @property
+    def next_page(self):
+        """获取下一页对象"""
+        if self.has_next:
+            return self.paginator.get_page(self.page_num + 1)
+        return None
+    
+    def __len__(self):
+        """当前页数据条数"""
+        return len(self.data)
+    
+    def __getitem__(self, index):
+        """支持索引访问"""
+        return self.data[index]
+    
+    def __iter__(self):
+        """迭代当前页数据"""
+        return iter(self.data)
+
+
+# 测试代码
+if __name__ == "__main__":
+    # 测试基本分页函数
+    test_data = list(range(1, 101))  # 1到100
+    
+    print("测试1: 基本分页功能")
+    try:
+        page_data, total_pages, total_items, current_page = paginate(test_data, page=2, per_page=20)
+        print(f"第{current_page+1}页: {page_data[:5]}...")  # 显示前5条
+        print(f"总页数: {total_pages}, 总数据量: {total_items}")
+    except ValueError as e:
+        print(f"错误测试: {e}")
+    
+    print("\n测试2: 分页元数据")
+    result = paginate_with_metadata(test_data, page=0, per_page=15)
+    print(f"数据条数: {len(result['data'])}")
+    print(f"元数据: {result['metadata']}")
+    
+    print("\n测试3: Paginator类")
+    paginator = Paginator(test_data, per_page=25)
+    print(f"总页数: {len(paginator)}")
+    
+    page = paginator.get_page(1)
+    print(f"第2页数据前5条: {list(page)[:5]}")
+    print(f"是否有上一页: {page.has_previous}")
+    print(f"是否有下一页: {page.has_next}")
+    
+    print("\n测试4: 错误处理")
+    try:
+        paginate([], page=5, per_page=10)
+    except ValueError as e:
+        print(f"预期错误: {e}")
+    
+    try:
+        paginate("not iterable", page=0, per_page=10)
+    except TypeError as e:
+        print(f"预期错误: {e}")
+
+```python
+    # 测试无效的 per_page 值
+    print("\n测试无效的 per_page 值:")
+    try:
+        paginate([1, 2, 3], page=1, per_page=0)
+    except ValueError as e:
+        print(f"预期错误: {e}")
+    
+    try:
+        paginate([1, 2, 3], page=1, per_page=-5)
+    except ValueError as e:
+        print(f"预期错误: {e}")
+    
+    # 测试空列表
+    print("\n测试空列表:")
+    result = paginate([], page=1, per_page=10)
+    print(f"结果: {result}")
+    print(f"总页数: {result['total_pages']}")
+    
+    # 测试边界情况
+    print("\n测试边界情况:")
+    data = list(range(1, 101))  # 1到100
+    
+    # 第一页
+    result = paginate(data, page=1, per_page=10)
+    print(f"第一页: {result['items'][:3]}... (共{len(result['items'])}项)")
+    
+    # 最后一页
+    result = paginate(data, page=10, per_page=10)
+    print(f"最后一页: {result['items']}")
+    
+    # 超出范围的页码
+    result = paginate(data, page=15, per_page=10)
+    print(f"超出范围的页码: {result['items']} (应为空列表)")
+    
+    # 测试单页情况
+    print("\n测试单页情况:")
+    result = paginate([1, 2, 3], page=1, per_page=5)
+    print(f"单页结果: {result}")
+    
+    # 性能测试
+    print("\n性能测试:")
+    import time
+    
+    large_data = list(range(1, 1000001))  # 100万条数据
+    start_time = time.time()
+    result = paginate(large_data, page=500, per_page=100)
+    end_time = time.time()
+    
+    print(f"处理100万条数据，获取第500页(每页100条):")
+    print(f"  耗时: {end_time - start_time:.4f}秒")
+    print(f"  返回项数: {len(result['items'])}")
+    print(f"  总页数: {result['total_pages']}")
+
+if __name__ == "__main__":
+    test_paginate()
+    print("\n" + "="*50)
+    print("所有测试完成！")
+```
+
+## 5. 使用示例
+
+```python
+# 示例1: 基本使用
+data = ["苹果", "香蕉", "橙子", "葡萄", "芒果", "草莓", "西瓜", "桃子"]
+result = paginate(data, page=2, per_page=3)
+
+print(f"第{result['page']}页，共{result['total_pages']}页")
+print(f"当前页数据: {result['items']}")
+print(f"总数据量: {result['total']}")
+
+# 示例2: 在Web应用中使用
+from typing import List, Dict, Any
+
+def get_user_list(page: int = 1, per_page: int = 20) -> Dict[str, Any]:
+    """
+    获取用户列表（模拟数据库查询）
+    """
+    # 模拟从数据库获取所有用户数据
+    all_users = [
+        {"id": i, "name": f"用户{i}", "email": f"user{i}@example.com"}
+        for i in range(1, 101)
+    ]
+    
+    # 使用分页函数
+    return paginate(all_users, page=page, per_page=per_page)
+
+# 获取第3页的用户列表
+users_page = get_user_list(page=3, per_page=10)
+print(f"\n用户列表第{users_page['page']}页:")
+for user in users_page['items']:
+    print(f"  ID: {user['id']}, 姓名: {user['name']}")
+
+# 示例3: 结合生成器使用
+def data_generator():
+    """模拟数据生成器"""
+    for i in range(1, 51):
+        yield f"数据项{i}"
+
+# 将生成器转换为列表进行分页
+data_list = list(data_generator())
+result = paginate(data_list, page=2, per_page=10)
+print(f"\n生成器数据分页结果: {len(result['items'])} 项")
+
+# 示例4: 创建分页导航
+def create_pagination_nav(current_page: int, total_pages: int, max_links: int = 5) -> List[int]:
+    """
+    创建分页导航链接
+    """
+    half_links = max_links // 2
+    start = max(1, current_page - half_links)
+    end = min(total_pages, start + max_links - 1)
+    
+    # 调整起始位置
+    if end - start + 1 < max_links:
+        start = max(1, end - max_links + 1)
+    
+    return list(range(start, end + 1))
+
+# 使用分页结果创建导航
+result = paginate(list(range(1, 1001)), page=25, per_page=20)
+nav_links = create_pagination_nav(result['page'], result['total_pages'])
+print(f"\n分页导航链接: {nav_links}")
+```
+
+## 6. 高级扩展
+
+```python
+from functools import wraps
+from typing import Callable, TypeVar, Generic, Sequence
+
+T = TypeVar('T')
+
+class Paginator(Generic[T]):
+    """
+    分页器类，提供更面向对象的分页接口
+    """
+    
+    def __init__(self, data: Sequence[T], per_page: int = 20):
+        self.data = data
+        self.per_page = per_page
+        self._validate_per_page(per_page)
+    
+    @staticmethod
+    def _validate_per_page(per_page: int):
+        if per_page <= 0:
+            raise ValueError("每页数量必须大于0")
+    
+    def get_page(self, page: int = 1) -> Dict[str, Any]:
+        """获取指定页码的数据"""
+        return paginate(self.data, page=page, per_page=self.per_page)
+    
+    @property
+    def total_pages(self) -> int:
+        """总页数"""
+        return (len(self.data) + self.per_page - 1) // self.per_page
+    
+    @property
+    def total_items(self) -> int:
+        """总数据量"""
+        return len(self.data)
+    
+    def iter_pages(self, left_edge: int = 2, left_current: int = 2,
+                   right_current: int = 5, right_edge: int = 2) -> List[int]:
+        """
+        生成页码迭代器，用于分页导航显示
+        """
+        total = self.total_pages
+        pages = []
+        
+        # 左侧边缘页码
+        pages.extend(range(1, min(left_edge, total) + 1))
+        
+        # 中间部分
+        if pages and pages[-1] < total - right_edge:
+            pages.append(None)  # 省略号占位
+        
+        # 右侧边缘页码
+        if total > right_edge:
+            pages.extend(range(max(total - right_edge + 1, left_edge + 1), total + 1))
+        
+        return pages
+
+def paginated_api(view_func: Callable) -> Callable:
+    """
+    装饰器：为API视图函数自动添加分页功能
+    """
+    @wraps(view_func)
+    def wrapper(*args, **kwargs):
+        # 从请求中获取分页参数
+        page = kwargs.pop('page', 1)
+        per_page = kwargs.pop('per_page', 20)
+        
+        # 调用原始函数获取数据
+        data = view_func(*args, **kwargs)
+        
+        # 应用分页
+        return paginate(data, page=page, per_page=per_page)
+    
+    return wrapper
+
+# 使用Paginator类
+data = list(range(1, 101))
+paginator = Paginator(data, per_page=10)
+
+print("使用Paginator类:")
+page_data = paginator.get_page(3)
+print(f"第3页数据: {page_data['items']}")
+print(f"总页数: {paginator.total_pages}")
+print(f"分页导航: {paginator.iter_pages()}")
+
+# 使用装饰器示例
+@paginated_api
+def get_products():
+    """模拟获取产品列表"""
+    return [f"产品{i}" for i in range(1, 51)]
+
+print("\n使用分页装饰器:")
+result = get_products(page=2, per_page=8)
+print(f"产品列表第{result['page']}页: {result['items']}")
+```
+
+## 7. 注意事项
+
+1. **内存考虑**：对于非常大的数据集，建议使用数据库的分页查询而不是在内存中分页
+2. **性能优化**：如果数据量极大，考虑使用生成器或迭代器
+3. **线程安全**：在多线程环境中使用时，确保数据不会被意外修改
+4
+
+4. **内存管理**：对于大数据集，使用流式处理或分块读取，避免一次性加载所有数据到内存
+5. **异常处理**：对可能出现的异常（如索引越界、空数据等）进行适当处理，并提供清晰的错误信息
+6. **可配置性**：允许用户自定义分页大小、排序方式、过滤条件等参数
+7. **兼容性**：确保函数能处理不同类型的数据源（列表、生成器、数据库查询等）
+8. **测试覆盖**：编写单元测试，覆盖正常情况、边界情况和异常情况
+
+下面是一个改进后的分页工具函数示例，它结合了上述最佳实践：
+
+```python
+import math
+from typing import Any, Generator, List, Optional, Union, Iterable
+from dataclasses import dataclass
+
+@dataclass
+class PaginationResult:
+    """分页结果数据类"""
+    items: List[Any]
+    page: int
+    page_size: int
+    total_items: int
+    total_pages: int
+    has_next: bool
+    has_prev: bool
+    
+    @property
+    def offset(self) -> int:
+        """计算偏移量"""
+        return (self.page - 1) * self.page_size
+
+class Paginator:
+    """高级分页器，支持多种数据源和配置选项"""
+    
+    def __init__(
+        self,
+        data_source: Union[List[Any], Generator[Any, None, None], Iterable[Any]],
+        page_size: int = 10,
+        max_page_size: int = 100
+    ):
+        """
+        初始化分页器
+        
+        Args:
+            data_source: 数据源，可以是列表、生成器或可迭代对象
+            page_size: 默认分页大小
+            max_page_size: 最大允许的分页大小
+        """
+        if page_size <= 0:
+            raise ValueError("page_size must be positive")
+        if page_size > max_page_size:
+            raise ValueError(f"page_size cannot exceed {max_page_size}")
+            
+        self.data_source = data_source
+        self.default_page_size = page_size
+        self.max_page_size = max_page_size
+        
+    def paginate(
+        self,
+        page: int = 1,
+        page_size: Optional[int] = None,
+        sort_key: Optional[str] = None,
+        reverse: bool = False,
+        filter_func: Optional[callable] = None
+    ) -> PaginationResult:
+        """
+        执行分页操作
+        
+        Args:
+            page: 页码（从1开始）
+            page_size: 分页大小，为None时使用默认值
+            sort_key: 排序字段名（仅当数据为字典列表时有效）
+            reverse: 是否反向排序
+            filter_func: 过滤函数，接收一个数据项返回布尔值
+            
+        Returns:
+            PaginationResult: 分页结果
+        """
+        # 参数验证
+        if page < 1:
+            raise ValueError("page must be >= 1")
+            
+        current_page_size = page_size or self.default_page_size
+        if current_page_size > self.max_page_size:
+            current_page_size = self.max_page_size
+            
+        # 处理数据源
+        if isinstance(self.data_source, list):
+            return self._paginate_list(
+                self.data_source, page, current_page_size, 
+                sort_key, reverse, filter_func
+            )
+        else:
+            return self._paginate_iterable(
+                self.data_source, page, current_page_size, 
+                filter_func
+            )
+    
+    def _paginate_list(
+        self,
+        data: List[Any],
+        page: int,
+        page_size: int,
+        sort_key: Optional[str],
+        reverse: bool,
+        filter_func: Optional[callable]
+    ) -> PaginationResult:
+        """分页列表数据"""
+        # 应用过滤
+        if filter_func:
+            data = [item for item in data if filter_func(item)]
+            
+        # 应用排序
+        if sort_key and data and isinstance(data[0], dict):
+            data = sorted(data, key=lambda x: x.get(sort_key), reverse=reverse)
+        elif sort_key and data:
+            data = sorted(data, key=lambda x: getattr(x, sort_key, None), reverse=reverse)
+            
+        total_items = len(data)
+        total_pages = math.ceil(total_items / page_size) if total_items > 0 else 1
+        
+        # 计算分页范围
+        start_idx = (page - 1) * page_size
+        end_idx = start_idx + page_size
+        
+        # 获取当前页数据
+        items = data[start_idx:end_idx] if start_idx < total_items else []
+        
+        return PaginationResult(
+            items=items,
+            page=page,
+            page_size=page_size,
+            total_items=total_items,
+            total_pages=total_pages,
+            has_next=page < total_pages,
+            has_prev=page > 1
+        )
+    
+    def _paginate_iterable(
+        self,
+        data_iter: Iterable[Any],
+        page: int,
+        page_size: int,
+        filter_func: Optional[callable]
+    ) -> PaginationResult:
+        """分页可迭代数据（适用于大数据集）"""
+        filtered_items = []
+        count = 0
+        
+        # 遍历数据源，应用过滤并计数
+        for item in data_iter:
+            if filter_func and not filter_func(item):
+                continue
+            filtered_items.append(item)
+            count += 1
+            
+            # 如果只需要计数，可以提前停止（对于大数据集）
+            # 这里为了简单，我们收集所有过滤后的数据
+        
+        total_items = count
+        total_pages = math.ceil(total_items / page_size) if total_items > 0 else 1
+        
+        # 计算分页范围
+        start_idx = (page - 1) * page_size
+        end_idx = start_idx + page_size
+        
+        # 获取当前页数据
+        items = filtered_items[start_idx:end_idx] if start_idx < total_items else []
+        
+        return PaginationResult(
+            items=items,
+            page=page,
+            page_size=page_size,
+            total_items=total_items,
+            total_pages=total_pages,
+            has_next=page < total_pages,
+            has_prev=page > 1
+        )
+    
+    def iterate_pages(
+        self, 
+        page_size: Optional[int] = None,
+        filter_func: Optional[callable] = None
+    ) -> Generator[List[Any], None, None]:
+        """
+        迭代所有页的数据（生成器版本）
+        
+        Args:
+            page_size: 分页大小
+            filter_func: 过滤函数
+            
+        Yields:
+            每页的数据列表
+        """
+        current_page = 1
+        current_page_size = page_size or self.default_page_size
+        
+        while True:
+            try:
+                result = self.paginate(
+                    page=current_page,
+                    page_size=current_page_size,
+                    filter_func=filter_func
+                )
+                
+                if not result.items:
+                    break
+                    
+                yield result.items
+                
+                if not result.has_next:
+                    break
+                    
+                current_page += 1
+            except Exception as e:
+                raise StopIteration(f"Error during pagination: {str(e)}")
+
+# 使用示例
+def example_usage():
+    # 示例1：分页列表数据
+    data = [{"id": i, "value": f"item_{i}"} for i in range(1, 101)]
+    paginator = Paginator(data, page_size=10)
+    
+    # 获取第一页
+    result = paginator.paginate(page=1, sort_key="id")
+    print(f"Page {result.page}: {len(result.items)} items")
+    print(f"Total pages: {result.total_pages}")
+    
+    # 示例2：使用生成器处理大数据
+    def large_data_generator():
+        for i in range(1, 10001):
+            yield {"id": i, "data": f"large_item_{i}"}
+    
+    large_paginator = Paginator(large_data_generator(), page_size=50)
+    
+    # 迭代所有页
+    for page_items in large_paginator.iterate_pages():
+        # 处理每页数据
+        print(f"Processing {len(page_items)} items")
+        # 注意：这里应该在实际使用中避免打印大量数据
+    
+    # 示例3：带过滤的分页
+    result = paginator.paginate(
+        page=2, 
+        filter_func=lambda x: x["id"] % 2 == 0  # 只获取偶数ID
+    )
+    print(f"Filtered page has {len(result.items)} items")
+
+if __name__ == "__main__":
+    example_usage()
+```
+
+这个改进的分页工具函数提供了以下特性：
+
+1. **支持多种数据源**：列表、生成器、可迭代对象
+2. **内存友好**：对于生成器数据源，使用迭代方式处理
+3. **线程安全**：每个分页操作都是独立的
+4. **丰富的配置选项**：排序、过滤、自定义分页大小
+5. **完整的类型提示**：提高代码可读性和IDE支持
+6. **详细的错误处理**：验证输入参数，提供清晰的错误

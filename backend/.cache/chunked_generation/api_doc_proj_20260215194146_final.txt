@@ -1,0 +1,586 @@
+好的，作为一名资深的 API 设计师，我将为你设计一份规范、完整的通用项目管理系统 RESTful API 文档。
+
+---
+
+# 项目管理系统 API 文档
+
+## 1. API 基础信息
+
+### Base URL
+```
+https://api.project-manager.com/v1
+```
+*所有 API 请求均需以此为基础路径。*
+
+### 认证方式
+本 API 使用基于 JWT (JSON Web Token) 的 Bearer Token 认证。
+- 在登录或刷新 Token 后，客户端需在后续请求的 `Authorization` 头部中携带有效的 Token。
+- 格式：`Authorization: Bearer <your_jwt_token>`
+
+### 响应格式
+所有 API 响应均采用 JSON 格式，并遵循统一的响应结构：
+
+**成功响应 (2xx):**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    // 请求返回的具体数据
+  },
+  "meta": {
+    // 分页等元数据，仅出现在列表接口
+    "pagination": {
+      "page": 1,
+      "per_page": 20,
+      "total": 150,
+      "total_pages": 8
+    }
+  }
+}
+```
+
+**错误响应 (4xx/5xx):**
+```json
+{
+  "code": 40001,
+  "message": "请求参数验证失败",
+  "errors": [
+    {
+      "field": "email",
+      "message": "邮箱格式不正确"
+    }
+  ]
+}
+```
+
+---
+
+## 2. 认证接口
+
+### 2.1 用户注册
+注册一个新用户账户。
+
+- **URL:** `/auth/register`
+- **Method:** `POST`
+- **认证:** 不需要
+- **请求体:**
+```json
+{
+  "username": "johndoe",
+  "email": "john@example.com",
+  "password": "SecurePass123!",
+  "full_name": "John Doe"
+}
+```
+- **成功响应 (201 Created):**
+```json
+{
+  "code": 201,
+  "message": "用户注册成功",
+  "data": {
+    "user": {
+      "id": "usr_abc123def456",
+      "username": "johndoe",
+      "email": "john@example.com",
+      "full_name": "John Doe",
+      "created_at": "2023-10-27T08:30:00Z"
+    },
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4K",
+    "expires_in": 3600
+  }
+}
+```
+
+### 2.2 用户登录
+使用邮箱/用户名和密码登录，获取访问令牌。
+
+- **URL:** `/auth/login`
+- **Method:** `POST`
+- **认证:** 不需要
+- **请求体:**
+```json
+{
+  "login": "john@example.com", // 可以是邮箱或用户名
+  "password": "SecurePass123!"
+}
+```
+- **成功响应 (200 OK):**
+```json
+{
+  "code": 200,
+  "message": "登录成功",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4K",
+    "expires_in": 3600,
+    "token_type": "Bearer"
+  }
+}
+```
+
+### 2.3 刷新访问令牌
+使用刷新令牌获取新的访问令牌。
+
+- **URL:** `/auth/refresh`
+- **Method:** `POST`
+- **认证:** 不需要（但需携带刷新令牌）
+- **请求体:**
+```json
+{
+  "refresh_token": "dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4K"
+}
+```
+- **成功响应 (200 OK):** 同登录接口响应结构。
+
+---
+
+## 3. 用户管理接口
+
+### 3.1 获取当前用户信息
+获取已登录用户的详细信息。
+
+- **URL:** `/users/me`
+- **Method:** `GET`
+- **认证:** 需要 (Bearer Token)
+- **成功响应 (200 OK):**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "id": "usr_abc123def456",
+    "username": "johndoe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "avatar_url": "https://cdn.example.com/avatars/abc123.jpg",
+    "role": "member", // admin, manager, member
+    "created_at": "2023-10-27T08:30:00Z",
+    "updated_at": "2023-10-28T10:15:00Z"
+  }
+}
+```
+
+### 3.2 获取用户列表
+*(管理员权限)* 获取系统用户列表。
+
+- **URL:** `/users`
+- **Method:** `GET`
+- **认证:** 需要 (Bearer Token)，且用户角色为 `admin`
+- **查询参数:** 支持分页、过滤（如 `?role=member`）、搜索（如 `?q=john`）。
+- **成功响应 (200 OK):**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": [
+    {
+      "id": "usr_abc123def456",
+      "username": "johndoe",
+      "email": "john@example.com",
+      "full_name": "John Doe",
+      "role": "member"
+    }
+    // ... 更多用户
+  ],
+  "meta": {
+    "pagination": {
+      "page": 1,
+      "per_page": 20,
+      "total": 85,
+      "total_pages": 5
+    }
+  }
+}
+```
+
+### 3.3 获取指定用户信息
+*(管理员或用户本人权限)* 获取指定用户的公开信息。
+
+- **URL:** `/users/{user_id}`
+- **Method:** `GET`
+- **认证:** 需要 (Bearer Token)
+- **URL 参数:** `user_id` - 用户唯一标识符。
+- **成功响应 (200 OK):** 类似 `GET /users/me`，但可能包含字段权限控制。
+
+### 3.4 更新当前用户信息
+更新已登录用户的信息。
+
+- **URL:** `/users/me`
+- **Method:** `PATCH`
+- **认证:** 需要 (Bearer Token)
+- **请求体 (示例):**
+```json
+{
+  "full_name": "John H. Doe",
+  "avatar_url": "https://new-avatar.com/me.jpg"
+}
+```
+- **成功响应 (200 OK):** 返回更新后的用户对象。
+
+### 3.5 删除当前用户
+*(逻辑删除)* 停用当前用户账户。
+
+- **URL:** `/users/me`
+- **Method:** `DELETE`
+- **认证:** 需要 (Bearer Token)
+- **成功响应 (204 No Content):** 响应体为空。
+
+---
+
+## 4. 项目管理接口
+
+### 4.1 创建项目
+创建一个新项目。
+
+- **URL:** `/projects`
+- **Method:** `POST`
+- **认证:** 需要 (Bearer Token)
+- **请求体:**
+```json
+{
+  "name": "新电商平台开发",
+  "description": "开发下一代公司电商平台，包含移动端和后台管理。",
+  "status": "planning", // planning, active, on_hold, completed, cancelled
+  "start_date": "2023-11-01",
+  "end_date": "2024-05-31"
+}
+```
+- **成功响应 (201 Created):**
+```json
+{
+  "code": 201,
+  "message": "项目创建成功",
+  "data": {
+    "id": "proj_xyz789uvw000",
+    "name": "新电商平台开发",
+    "description": "开发下一代公司电商平台，包含移动端和后台管理。",
+    "status": "planning",
+    "owner_id": "usr_abc123def456",
+    "start_date": "2023-11-01",
+    "end_date": "2024-05-31",
+    "created_at": "2023-10-27T10:00:00Z",
+    "updated_at": "2023-10-27T10:00:00Z"
+  }
+}
+```
+
+### 4.2 获取项目列表
+获取用户有权限访问的项目列表。
+
+- **URL:** `/projects`
+- **Method:** `GET`
+- **认证:** 需要 (Bearer Token)
+- **查询参数:** 分页、状态过滤（`?status=active`）、搜索（`?q=电商`）。
+- **成功响应 (200 OK):** 返回项目数组及分页元信息。
+
+### 4.3 获取项目详情
+获取指定项目的详细信息。
+
+- **URL:** `/projects/{project_id
+
+好的，我们继续从断点处生成。
+
+### 4.3 获取项目详情
+获取指定项目的详细信息。
+
+- **URL:** `/projects/{project_id}`
+- **Method:** `GET`
+- **权限要求:** 项目成员（查看者及以上角色）。
+- **URL 参数:**
+    - `project_id` (路径参数，必填): 项目的唯一标识符。
+
+- **成功响应 (200 OK):**
+    - **描述:** 返回指定项目的完整详情。
+    - **Body (application/json):**
+      ```json
+      {
+        "id": "proj_abc123def456",
+        "name": "电商平台重构",
+        "description": "对现有电商平台进行前后端分离与性能优化。",
+        "status": "in_progress", // 枚举值: planning, in_progress, paused, completed, archived
+        "visibility": "private", // 枚举值: public, private
+        "created_at": "2023-10-05T08:30:00Z",
+        "updated_at": "2023-10-25T14:15:00Z",
+        "owner": {
+          "id": "user_789ghi012jkl",
+          "name": "张三",
+          "avatar_url": "https://example.com/avatars/user_789ghi012jkl.jpg"
+        },
+        "member_count": 15,
+        "current_user_role": "admin" // 当前请求用户在此项目中的角色
+      }
+      ```
+
+- **错误响应:**
+    - `401 Unauthorized`: 未提供有效的认证令牌。
+    - `403 Forbidden`: 当前用户不是此项目的成员，无权查看。
+    - `404 Not Found`: 指定的 `project_id` 不存在。
+
+### 4.4 创建项目
+创建一个新的项目。
+
+- **URL:** `/projects`
+- **Method:** `POST`
+- **权限要求:** 任何已认证用户。
+- **请求头:**
+    - `Content-Type: application/json`
+
+- **请求体 (application/json):**
+    ```json
+    {
+      "name": "新项目名称", // 必填，字符串，长度2-100字符
+      "description": "项目的详细描述。", // 可选，字符串，最大长度1000字符
+      "visibility": "private" // 可选，枚举值，默认为 "private"
+    }
+    ```
+
+- **成功响应 (201 Created):**
+    - **描述:** 项目创建成功。响应头 `Location` 字段包含新项目的 URI。
+    - **Headers:**
+        - `Location: /projects/proj_newly_created_id`
+    - **Body (application/json):** 返回新创建项目的完整详情，格式同 **4.3 获取项目详情**。
+
+- **错误响应:**
+    - `400 Bad Request`: 请求体格式错误或字段验证失败（如名称重复、长度不符）。
+    - `401 Unauthorized`: 未提供有效的认证令牌。
+
+### 4.5 更新项目
+更新指定项目的部分信息。
+
+- **URL:** `/projects/{project_id}`
+- **Method:** `PATCH`
+- **权限要求:** 项目管理员 (`admin`)。
+- **URL 参数:**
+    - `project_id` (路径参数，必填): 项目的唯一标识符。
+- **请求头:**
+    - `Content-Type: application/json`
+
+- **请求体 (application/json):**
+    ```json
+    {
+      "name": "更新后的项目名称", // 可选
+      "description": "更新后的描述。", // 可选，设置为空字符串可清空描述
+      "status": "completed", // 可选
+      "visibility": "public" // 可选
+    }
+    ```
+    **注意:** 请求体至少需要包含一个可更新的字段。
+
+- **成功响应 (200 OK):**
+    - **描述:** 项目信息更新成功。
+    - **Body (application/json):** 返回更新后项目的完整详情，格式同 **4.3 获取项目详情**。
+
+- **错误响应:**
+    - `400 Bad Request`: 请求体格式错误或字段验证失败。
+    - `401 Unauthorized`: 未提供有效的认证令牌。
+    - `403 Forbidden`: 当前用户权限不足（非项目管理员）。
+    - `404 Not Found`: 指定的 `project_id` 不存在。
+
+### 4.6 删除项目
+删除指定的项目及其所有关联数据（任务、文档等）。此操作不可逆。
+
+- **URL:** `/projects/{project_id}`
+- **Method:** `DELETE`
+- **权限要求:** 项目所有者 (`owner`)。
+- **URL 参数:**
+    - `project_id` (路径参数，必填): 项目的唯一标识符。
+
+- **成功响应 (204 No Content):**
+    - **描述:** 项目删除成功。响应体为空。
+
+- **错误响应:**
+    - `401 Unauthorized`: 未提供有效的认证令牌。
+    - `403 Forbidden`: 当前用户不是项目所有者，无权删除。
+    - `404 Not Found`: 指定的 `project_id` 不存在。
+
+---
+**项目成员管理相关接口**（如添加成员、移除成员、修改成员角色）通常作为独立的资源集（例如 `/projects/{project_id}/members`）进行设计，遵循类似的 RESTful 模式。如果需要，可以继续展开这部分内容。
+
+好的，我们继续从项目成员管理这个资源集开始，详细展开其设计。
+
+---
+
+### 5. 项目成员管理 (`/projects/{project_id}/members`)
+
+项目成员资源集用于管理对项目有访问权限的用户及其角色。它嵌套在项目资源下，表明其生命周期和作用域与特定项目绑定。
+
+#### 资源模型
+*   **成员 (Member)**: 代表一个在项目中具有特定角色的用户。其资源标识符通常是用户在系统中的唯一ID。
+*   **角色 (Role)**: 定义成员在项目内的权限集合（如“管理员”、“开发者”、“观察者”）。角色通常作为预定义的枚举值在API中传递。
+
+#### 端点设计
+
+**1. 列出项目所有成员**
+*   **端点**: `GET /projects/{project_id}/members`
+*   **描述**: 获取指定项目的所有成员列表，包含他们的用户信息和角色。
+*   **成功响应 (200 OK)**:
+    ```json
+    {
+      "data": [
+        {
+          "user_id": "usr_123456",
+          "project_id": "prj_789",
+          "role": "admin",
+          "user": {
+            "name": "张三",
+            "email": "zhangsan@example.com",
+            "avatar_url": "https://..."
+          },
+          "joined_at": "2023-10-01T08:00:00Z"
+        },
+        {
+          "user_id": "usr_654321",
+          "project_id": "prj_789",
+          "role": "developer",
+          "user": {
+            "name": "李四",
+            "email": "lisi@example.com"
+          },
+          "joined_at": "2023-10-02T10:30:00Z"
+        }
+      ],
+      "pagination": {
+        "total": 2,
+        "page": 1,
+        "limit": 20
+      }
+    }
+    ```
+*   **查询参数**:
+    *   `role`: （可选）按角色过滤成员，如 `?role=developer`。
+    *   `page`, `limit`: （可选）用于分页。
+
+**2. 添加成员到项目**
+*   **端点**: `POST /projects/{project_id}/members`
+*   **描述**: 邀请一个用户加入项目并赋予其特定角色。如果用户已在项目中，此操作通常用于更新其角色。
+*   **请求体**:
+    ```json
+    {
+      "user_id": "usr_987654", // 或使用 "email" 字段来邀请尚未成为系统用户的成员
+      "role": "viewer"
+    }
+    ```
+*   **成功响应 (201 Created)**:
+    ```json
+    {
+      "data": {
+        "user_id": "usr_987654",
+        "project_id": "prj_789",
+        "role": "viewer",
+        "invited_by": "usr_123456",
+        "status": "active", // 或 "pending" 如果通过邮箱邀请
+        "created_at": "2023-10-27T14:15:00Z"
+      }
+    }
+    ```
+*   **错误响应**:
+    *   `400 Bad Request`: 请求体无效，角色不存在。
+    *   `403 Forbidden`: 当前用户无权添加成员。
+    *   `404 Not Found`: 项目或用户不存在。
+    *   `409 Conflict`: 用户已是项目成员（除非API设计为幂等的更新操作）。
+
+**3. 获取单个成员详情**
+*   **端点**: `GET /projects/{project_id}/members/{user_id}`
+*   **描述**: 获取某个特定用户在项目中的成员信息。
+*   **成功响应 (200 OK)**: 返回与“列出成员”中单个对象结构相同的成员详情。
+
+**4. 更新成员角色**
+*   **端点**: `PATCH /projects/{project_id}/members/{user_id}`
+    *   *设计说明*: 使用 `PATCH` 进行部分更新，符合HTTP语义。虽然也可以使用 `PUT`，但 `PATCH` 更精确地表示“修改角色”这一操作。
+*   **描述**: 修改指定成员在项目中的角色。
+*   **请求体**:
+    ```json
+    {
+      "role": "developer"
+    }
+    ```
+*   **成功响应 (200 OK)**: 返回更新后的成员对象。
+*   **错误响应**:
+    *   `403 Forbidden`: 当前用户无权修改该成员的角色（例如，非管理员试图修改管理员角色）。
+    *   `404 Not Found`: 成员不存在于该项目中。
+
+**5. 从项目中移除成员**
+*   **端点**: `DELETE /projects/{project_id}/members/{user_id}`
+*   **描述**: 将指定用户从项目中移除。此操作不应删除用户本身，仅解除其与项目的关联。
+*   **成功响应 (204 No Content)**: 返回空响应体。
+*   **错误响应**:
+    *   `403 Forbidden`: 当前用户无权移除该成员（例如，不能移除项目的唯一所有者）。
+    *   `404 Not Found`: 成员不存在于该项目中。
+
+---
+
+### 6. 任务管理 (`/projects/{project_id}/tasks`)
+
+任务（或事项）是项目管理中的核心工作单元。它们同样嵌套在项目资源下。
+
+#### 资源模型
+*   **任务 (Task)**: 包含标题、描述、状态、优先级、指派人、截止日期等属性。
+*   **状态 (Status)**: 如 “待处理”、“进行中”、“已完成”、“已关闭”。通常对应一个工作流。
+
+#### 端点设计（简要概述，遵循CRUD模式）
+
+**1. 列出任务**
+*   **端点**: `GET /projects/{project_id}/tasks`
+*   **查询参数**: `status`, `assignee_id`, `priority`, `due_before`, `due_after`, `page`, `limit` 等，用于强大的过滤、排序和分页。
+*   **响应**: 包含任务对象数组和分页信息。
+
+**2. 创建任务**
+*   **端点**: `POST /projects/{project_id}/tasks`
+*   **请求体**: 包含 `title`（必填）、`description`、`status`、`assignee_id`、`priority`、`due_date` 等。
+*   **响应 (201 Created)**: 返回新创建的任务对象。
+
+**3. 获取单个任务**
+*   **端点**: `GET /projects/{project_id}/tasks/{task_id}`
+
+**4. 更新任务**
+*   **端点**: `PATCH /projects/{project_id}/tasks/{task_id}` (部分更新) 或 `PUT /projects/{project_id}/tasks/{task_id}` (全量替换，较少使用)。
+*   **请求体**: 包含需要更新的字段。
+
+**5. 删除任务**
+*   **端点**: `DELETE /projects/{project_id}/tasks/{task_id}`
+*   **响应 (204 No Content)**: 或可能返回软删除后的任务对象。
+
+---
+
+### 7. 评论与活动流 (`/projects/{project_id}/tasks/{task_id}/comments`)
+
+评论通常作为任务的子资源，用于跟踪讨论和更新。
+
+*   **端点模式**: `POST /projects/{project_id}/tasks/{task_id}/comments` 创建评论。
+*   **端点模式**: `GET /projects/{project_id}/tasks/{task_id}/comments` 获取任务的评论列表。
+*   **端点模式**: `DELETE /projects/{project_id}/tasks/{task_id}/comments/{comment_id}` 删除评论（通常有权限限制）。
+
+此外，一个常见的需求是获取项目的**活动流**（Activity Feed）或**动态**（Timeline），它聚合了项目中所有的关键事件（任务创建、状态更新、评论、成员变动等）。
+*   **端点**: `GET /projects/{project_id}/activities`
+*   **查询参数**: `type`, `actor_id`, `date_range`, `page`, `limit`。
+*   **响应**: 返回按时间倒序排列的活动记录数组。
+
+---
+
+### 8. 文件与附件
+
+文件上传通常设计为独立的端点，返回文件的唯一标识符或访问URL，该URL再被引用到其他资源（如任务描述、评论）中。
+
+**1. 上传文件**
+*   **端点**: `POST /projects/{project_id}/files` 或更通用的 `/uploads`
+*   **Content-Type**: `multipart/form-data`
+*   **请求体**: 包含文件二进制流。
+*   **成功响应 (201 Created)**:
+    ```json
+    {
+      "data": {
+        "file_id": "file_abc123",
+        "name": "design_spec.pdf",
+        "size": 2048000,
+        "mime_type": "application/pdf",
+        "url": "https://api.example.com/v1/files/file_abc123/content",
+        "uploaded_by": "usr_123456",
+        "uploaded_at": "2023-10-27T15:00:00Z"
+      }
+    }
+    ```
+
+**2. 将文件关联到任务**
+*   在创建或更新任务、评论时，在请求体的 `attachment_ids` 或 `file_urls` 字段中引用 `file_id`。

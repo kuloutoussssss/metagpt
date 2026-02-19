@@ -1,0 +1,1047 @@
+# 任务管理系统架构设计文档
+
+## 1. 系统总体架构
+
+### 1.1 分层架构图
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                        客户端层 (Client Layer)                │
+├─────────────────────────────────────────────────────────────┤
+│  • Web前端 (React/Vue.js)                                   │
+│  • 移动端适配 (响应式设计)                                   │
+│  • PWA支持 (离线功能)                                       │
+└─────────────────────────────────────────────────────────────┘
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                        API网关层 (API Gateway)               │
+├─────────────────────────────────────────────────────────────┤
+│  • 请求路由与负载均衡                                        │
+│  • 认证鉴权 (JWT验证)                                       │
+│  • 限流与熔断                                                │
+│  • API版本管理                                              │
+└─────────────────────────────────────────────────────────────┘
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                     业务服务层 (Business Service Layer)      │
+├──────────────┬──────────────┬──────────────┬───────────────┤
+│ 用户服务     │ 任务服务     │ 通知服务     │ 报表服务      │
+│ • 用户管理   │ • 任务CRUD   │ • 实时通知   │ • 数据统计    │
+│ • 权限控制   │ • 任务分配   │ • 邮件提醒   │ • 报表生成    │
+│ • 团队管理   │ • 状态追踪   │ • WebSocket  │ • 数据导出    │
+└──────────────┴──────────────┴──────────────┴───────────────┘
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                     数据访问层 (Data Access Layer)           │
+├──────────────┬──────────────┬──────────────┬───────────────┤
+│ 主数据库     │ 缓存层       │ 搜索引擎     │ 文件存储      │
+│ • PostgreSQL │ • Redis      │ • Elastic-   │ • MinIO/S3    │
+│ • 关系数据   │ • 会话缓存   │   search     │ • 附件存储    │
+│ • 事务处理   │ • 热点数据   │ • 全文搜索   │ • 图片存储    │
+└──────────────┴──────────────┴──────────────┴───────────────┘
+```
+
+### 1.2 架构模式说明
+
+采用**前后端分离架构**，基于**微服务思想**的模块化设计，支持水平扩展和独立部署。
+
+**核心架构特点：**
+- **前后端分离**：前端独立部署，通过RESTful API与后端通信
+- **服务模块化**：按业务领域划分服务，降低耦合度
+- **事件驱动**：关键操作通过消息队列异步处理
+- **实时通信**：WebSocket支持任务状态实时更新
+- **缓存策略**：多级缓存提升系统响应速度
+
+
+
+## 2. 技术栈详细说明
+
+### 2.1 后端技术栈
+
+```
+后端框架栈：
+├── Web框架: FastAPI (异步支持，自动API文档生成)
+├── ORM: SQLAlchemy 2.0 + Alembic (数据库迁移)
+├── 异步框架: asyncio + aiohttp
+├── 任务队列: Celery + Redis (异步任务处理)
+├── 实时通信: WebSocket (通过FastAPI的WebSocket支持)
+├── 缓存: Redis (会话、热点数据缓存)
+├── 搜索引擎: Elasticsearch (全文搜索、复杂查询)
+├── 消息队列: RabbitMQ (服务间通信、事件驱动)
+├── 文件存储: MinIO (自托管S3兼容存储)
+├── 监控: Prometheus + Grafana (系统监控)
+└── 日志: ELK Stack (集中日志管理)
+```
+
+### 2.2 前端技术栈
+
+```
+前端技术栈：
+├── 框架: Vue.js 3 + Composition API
+├── 状态管理: Pinia (Vuex替代方案)
+├── UI组件库: Element Plus (企业级UI组件)
+├── 路由: Vue Router 4
+├── HTTP客户端: Axios (API请求)
+├── 实时通信: Socket.io-client
+├── 数据可视化: ECharts (统计报表)
+├── 构建工具: Vite (快速构建)
+├── 包管理: pnpm (高效依赖管理)
+└── 代码质量: ESLint + Prettier + TypeScript
+```
+
+### 2.3 数据库技术栈
+
+```
+数据库方案：
+├── 主数据库: PostgreSQL 14+
+│   ├── 支持JSONB字段 (存储灵活数据)
+│   ├── 全文搜索扩展 (pg_trgm)
+│   ├── 时序数据扩展 (TimescaleDB可选)
+│   └── 逻辑复制 (高可用)
+├── 缓存数据库: Redis 7+
+│   ├── 数据结构: String, Hash, List, Set, Sorted Set
+│   ├── 持久化: RDB + AOF
+│   └── 集群模式: Redis Cluster
+└── 搜索引擎: Elasticsearch 8+
+    ├── 倒排索引 (高效全文搜索)
+    ├── 聚合分析 (复杂统计)
+    └── Kibana (可视化分析)
+```
+
+### 2.4 开发与部署工具
+
+```
+开发运维工具链：
+├── 容器化: Docker + Docker Compose
+├── 编排: Kubernetes (生产环境)
+├── CI/CD: GitLab CI/CD 或 GitHub Actions
+├── 配置管理: Ansible (服务器配置)
+├── 服务发现: Consul 或 etcd
+├── API网关: Kong 或 Traefik
+├── 反向代理: Nginx (静态资源、负载均衡)
+└── 安全扫描: Trivy (容器安全扫描)
+```
+
+
+
+## 3. 数据模型设计
+
+### 3.1 核心实体关系图
+
+```
+┌─────────────┐       ┌─────────────┐       ┌─────────────┐
+│   用户       │       │   团队       │       │   项目       │
+│   (User)    │◄─────┤   (Team)    ├──────►│  (Project)  │
+└─────────────┘       └─────────────┘       └─────────────┘
+       │                      │                      │
+       │ 多对多               │ 一对多               │ 一对多
+       ▼                      ▼                      ▼
+┌─────────────┐       ┌─────────────┐       ┌─────────────┐
+│ 用户团队关系 │       │   任务       │       │ 任务标签关系 │
+│(UserTeamRel)│       │   (Task)    │◄─────┤ (TaskTagRel)│
+└─────────────┘       └─────────────┘       └─────────────┘
+                              │                      ▲
+                              │ 一对多               │ 多对多
+                              ▼                      │
+┌─────────────┐       ┌─────────────┐       ┌─────────────┐
+│   评论       │       │ 任务检查点   │       │   标签       │
+│  (Comment)  │       │ (Checkpoint)│       │   (Tag)     │
+└─────────────┘       └─────────────┘       └─────────────┘
+```
+
+### 3.2 核心表结构设计
+
+#### 3.2.1 用户表 (users)
+
+```sql
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(50) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    full_name VARCHAR(100),
+    avatar_url VARCHAR(500),
+    role VARCHAR(20) DEFAULT 'member' CHECK (role IN ('admin', 'manager', 'member')),
+    status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'suspended')),
+    timezone VARCHAR(50) DEFAULT 'UTC',
+    notification_preferences JSONB DEFAULT '{
+        "email": true,
+        "push": true,
+        "mention": true,
+        "deadline_reminder": true
+    }',
+    last_login_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMP WITH TIME ZONE
+);
+
+-- 索引设计
+CREATE INDEX idx_users_email ON users(email);
+CREATE INDEX idx_users_username ON users(username);
+CREATE INDEX idx_users_status ON users(status);
+CREATE INDEX idx_users_created_at ON users(created_at);
+```
+
+#### 3.2.2 团队表 (teams)
+
+```sql
+CREATE TABLE teams (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    owner
+
+owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status project_status NOT NULL DEFAULT 'active',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- 添加索引以优化常见查询
+    INDEX idx_project_owner (owner_id),
+    INDEX idx_project_status (status),
+    INDEX idx_project_created (created_at DESC)
+);
+
+-- 项目成员关联表，支持多对多关系
+CREATE TABLE project_members (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role member_role NOT NULL DEFAULT 'developer',
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- 唯一约束，确保用户不会重复加入同一项目
+    UNIQUE(project_id, user_id),
+    -- 索引优化
+    INDEX idx_member_project (project_id),
+    INDEX idx_member_user (user_id),
+    INDEX idx_member_role (role)
+);
+
+-- 任务表
+CREATE TABLE tasks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    status task_status NOT NULL DEFAULT 'todo',
+    priority task_priority NOT NULL DEFAULT 'medium',
+    assignee_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    reporter_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    due_date TIMESTAMPTZ,
+    estimated_hours DECIMAL(5,2),
+    actual_hours DECIMAL(5,2) DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- 索引策略
+    INDEX idx_task_project (project_id),
+    INDEX idx_task_assignee (assignee_id),
+    INDEX idx_task_reporter (reporter_id),
+    INDEX idx_task_status (status),
+    INDEX idx_task_priority (priority),
+    INDEX idx_task_due_date (due_date),
+    INDEX idx_task_created (created_at DESC)
+);
+
+-- 任务评论表
+CREATE TABLE task_comments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    INDEX idx_comment_task (task_id),
+    INDEX idx_comment_user (user_id),
+    INDEX idx_comment_created (created_at DESC)
+);
+
+-- 附件表（用于任务附件、项目文档等）
+CREATE TABLE attachments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entity_type VARCHAR(50) NOT NULL CHECK (entity_type IN ('task', 'project', 'comment')),
+    entity_id UUID NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    file_path VARCHAR(500) NOT NULL, -- 实际存储路径或对象存储key
+    file_size BIGINT NOT NULL,
+    mime_type VARCHAR(100),
+    uploaded_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- 复合索引，支持按关联实体查询
+    INDEX idx_attachment_entity (entity_type, entity_id),
+    INDEX idx_attachment_uploader (uploaded_by)
+);
+
+-- 活动日志表，用于审计和动态追踪
+CREATE TABLE activity_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    action VARCHAR(100) NOT NULL,
+    entity_type VARCHAR(50) NOT NULL,
+    entity_id UUID NOT NULL,
+    old_values JSONB,
+    new_values JSONB,
+    ip_address INET,
+    user_agent TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- 索引支持多种查询模式
+    INDEX idx_log_user (user_id),
+    INDEX idx_log_entity (entity_type, entity_id),
+    INDEX idx_log_created (created_at DESC)
+);
+
+-- 触发器函数：自动更新updated_at字段
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+-- 为需要跟踪更新时间的表创建触发器
+CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_projects_updated_at BEFORE UPDATE ON projects FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_tasks_updated_at BEFORE UPDATE ON tasks FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_task_comments_updated_at BEFORE UPDATE ON task_comments FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- 创建用于全文搜索的视图（示例：任务搜索）
+CREATE VIEW task_search_view AS
+SELECT
+    t.id,
+    t.title,
+    t.description,
+    t.status,
+    t.priority,
+    p.name as project_name,
+    u.email as assignee_email,
+    -- 使用PostgreSQL的全文搜索功能
+    to_tsvector('english', coalesce(t.title, '') || ' ' || coalesce(t.description, '')) as search_vector
+FROM tasks t
+LEFT JOIN projects p ON t.project_id = p.id
+LEFT JOIN users u ON t.assignee_id = u.id;
+
+-- 在search_vector列上创建GIN索引以加速全文搜索（需在视图基础上创建物化视图或直接对表操作，此处为示例）
+-- CREATE INDEX idx_task_search ON task_search_view USING GIN(search_vector);
+
+COMMENT ON TABLE users IS '系统用户表，存储所有用户的基本信息和认证凭证';
+COMMENT ON TABLE projects IS '项目定义表，包含项目元数据和状态';
+COMMENT ON TABLE project_members IS '项目与用户的关联表，定义成员角色';
+COMMENT ON TABLE tasks IS '任务表，项目管理核心数据';
+COMMENT ON TABLE task_comments IS '任务评论表，支持协作讨论';
+COMMENT ON TABLE attachments IS '通用附件表，支持任务、项目、评论的附件存储';
+COMMENT ON TABLE activity_logs IS '系统活动日志表，用于审计和追踪数据变更';
+
+## 5. 核心业务逻辑设计
+
+### 5.1 服务层架构
+
+系统采用**领域驱动设计（DDD）**与**Clean Architecture**结合的模式，构建清晰的分层架构：
+
+```
+┌─────────────────────────────────────────┐
+│            Interface Layer              │
+│  (Controllers, GraphQL Resolvers)      │
+└─────────────────────────────────────────┘
+                ↓ (DTO转换)
+┌─────────────────────────────────────────┐
+│          Application Layer              │
+│  (Use Cases, Command/Query Handlers)   │
+└─────────────────────────────────────────┘
+                ↓ (领域服务调用)
+┌─────────────────────────────────────────┐
+│           Domain Layer                  │
+│  (Entities, Value Objects, Services)   │
+└─────────────────────────────────────────┘
+                ↓ (仓储接口)
+┌─────────────────────────────────────────┐
+│        Infrastructure Layer             │
+│  (Repositories, External Services)     │
+└─────────────────────────────────────────┘
+```
+
+### 5.2 关键业务逻辑实现
+
+#### 5.2.1 任务状态流转引擎
+
+```java
+// 状态机配置（使用Spring State Machine）
+@Configuration
+@EnableStateMachineFactory
+public class TaskStateMachineConfig {
+    
+    @Bean
+    public StateMachineFactory<States, Events> stateMachineFactory() {
+        StateMachineBuilder.Builder<States, Events> builder = 
+            StateMachineBuilder.builder();
+        
+        // 状态定义
+        builder.configureStates()
+            .withStates()
+            .initial(States.TODO)
+            .states(EnumSet.allOf(States.class));
+        
+        // 状态转移规则
+        builder.configureTransitions()
+            .withExternal()
+            .source(States.TODO).target(States.IN_PROGRESS)
+            .event(Events.START)
+            .and()
+            .withExternal()
+            .source(States.IN_PROGRESS).target(States.REVIEW)
+            .event(Events.SUBMIT_FOR_REVIEW)
+            .and()
+            .withExternal()
+            .source(States.REVIEW).target(States.DONE)
+            .event(Events.APPROVE)
+            .guard(reviewApprovalGuard());
+        
+        return builder.build();
+    }
+    
+    // 业务规则：只有审核人才能批准
+    @Bean
+    public Guard<States, Events> reviewApprovalGuard() {
+        return context -> {
+            Task task = context.getMessage().getHeader("task");
+            User currentUser = SecurityContext.getCurrentUser();
+            return task.getReviewers().contains(currentUser);
+        };
+    }
+}
+```
+
+#### 5.2.2 智能任务分配算法
+
+```python
+# 基于多因素的任务分配引擎
+class TaskAssignmentEngine:
+    def assign_task(self, task: Task, candidates: List[User]) -> Optional[User]:
+        """
+        基于以下因素计算最佳分配人选：
+        1. 技能匹配度 (40%)
+        2. 当前工作负载 (30%)
+        3. 历史完成质量 (20%)
+        4. 个人偏好 (10%)
+        """
+        scores = []
+        
+        for user in candidates:
+            # 1. 技能匹配度
+            skill_score = self._calculate_skill_match(task, user)
+            
+            # 2. 工作负载
+            workload_score = self._calculate_workload_score(user)
+            
+            # 3. 历史质量
+            quality_score = self._calculate_quality_score(user)
+            
+            # 4. 个人偏好
+            preference_score = self._calculate_preference_score(task, user)
+            
+            # 加权总分
+            total_score = (
+                skill_score * 0.4 +
+                workload_score * 0.3 +
+                quality_score * 0.2 +
+                preference_score * 0.1
+            )
+            
+            scores.append((user, total_score))
+        
+        # 返回最高分者
+        if scores:
+            return max(scores, key=lambda x: x[1])[0]
+        return None
+    
+    def _calculate_skill_match(self, task: Task, user: User) -> float:
+        """使用余弦相似度计算技能匹配度"""
+        task_skills = set(task.required_skills)
+        user_skills = set(user.skills)
+        
+        if not task_skills:
+            return 1.0
+        
+        intersection = len(task_skills & user_skills)
+        union = len(task_skills | user_skills)
+        
+        return intersection / union if union > 0 else 0
+```
+
+#### 5.2.3 实时协作冲突解决
+
+```typescript
+// 基于Operational Transformation的实时编辑冲突解决
+class CollaborationService {
+    private operationLog: Map<string, Operation[]> = new Map();
+    
+    async applyOperation(
+        documentId: string,
+        incomingOp: Operation,
+        clientVersion: number
+    ): Promise<{transformedOp: Operation, serverVersion: number}> {
+        
+        // 获取未应用的服务器操作
+        const pendingOps = this.getPendingOperations(documentId, clientVersion);
+        
+        // 应用OT算法解决冲突
+        let transformedOp = incomingOp;
+        for (const serverOp of pendingOps) {
+            transformedOp = this.transformOperation(transformedOp, serverOp);
+        }
+        
+        // 保存操作记录
+        await this.saveOperation(documentId, transformedOp);
+        
+        // 广播给其他客户端
+        await this.broadcastOperation(documentId, transformedOp);
+        
+        return {
+            transformedOp,
+            serverVersion: this.getCurrentVersion(documentId)
+        };
+    }
+    
+    private transformOperation(clientOp: Operation, serverOp: Operation): Operation {
+        // 实现OT转换逻辑
+        // 基于操作类型（插入、删除、更新）进行转换
+        if (clientOp.type === 'INSERT' && serverOp.type === 'INSERT') {
+            return this.transformInsertInsert(clientOp, serverOp);
+        }
+        // ... 其他转换规则
+    }
+}
+```
+
+### 5.3 业务规则引擎
+
+#### 5.3.1 Drools规则配置
+
+```drools
+// 任务优先级自动调整规则
+rule "AutoAdjustPriorityBasedOnDeadline"
+    when
+        $task: Task(
+            dueDate != null,
+            priority != Priority.CRITICAL
+        )
+        $now: LocalDate() from new LocalDate()
+        $daysUntilDue: long from ChronoUnit.DAYS.between($now, $task.dueDate)
+    then
+        if ($daysUntilDue <= 1) {
+            modify($task) { setPriority(Priority.CRITICAL) };
+        } else if ($daysUntilDue <= 3) {
+            modify($task) { setPriority(Priority.HIGH) };
+        }
+end
+
+// 工作负载均衡规则
+rule "PreventOverAssignment"
+    when
+        $user: User(
+            currentTaskCount > $maxTasks
+        )
+        $assignment: TaskAssignment(user == $user)
+    then
+        retract($assignment);
+        System.out.println("User " + $user.name + " is overloaded");
+end
+```
+
+#### 5.3.2 自定义规则引擎
+
+```java
+// 可配置的业务规则引擎
+@Component
+public class BusinessRuleEngine {
+    
+    @Autowired
+    private RuleRepository ruleRepository;
+    
+    public <T> T applyRules(T context, String ruleSet) {
+        List<BusinessRule> rules = ruleRepository.findActiveRules(ruleSet);
+        
+        for (BusinessRule rule : rules) {
+            if (evaluateCondition(rule.getCondition(), context)) {
+                executeAction(rule.getAction(), context);
+                
+                // 检查是否停止后续规则
+                if (rule.isStopOnMatch()) {
+                    break;
+                }
+            }
+        }
+        
+        return context;
+    }
+    
+    private boolean evaluateCondition(String condition, Object context) {
+        // 使用Spring Expression Language (SpEL) 评估条件
+        ExpressionParser parser = new SpelExpressionParser();
+        StandardEvaluationContext evalContext = 
+            new StandardEvaluationContext(context);
+        
+        try {
+            return parser.parseExpression(condition)
+                .getValue(evalContext, Boolean.class);
+        } catch (Exception e) {
+            throw new RuleEvaluationException("Failed to evaluate condition", e);
+        }
+    }
+}
+```
+
+### 5.4 事务管理策略
+
+#### 5.4.1 Saga分布式事务模式
+
+```java
+// 基于事件溯源的Saga实现
+@Service
+@Transactional
+public class TaskCreationSaga {
+    
+    @Autowired
+    private EventStore eventStore;
+    
+    @Autowired
+    private CompensationService compensationService;
+    
+    public void createTask(CreateTaskCommand command) {
+        Saga saga = new Saga("create_task_" + command.getTaskId());
+        
+        try {
+            // 步骤1：创建任务记录
+            saga.addStep(
+                () -> taskRepository.create(command.toTask()),
+                () -> taskRepository.delete(command.getTaskId())
+            );
+            
+            // 步骤2：分配存储空间
+            saga.addStep(
+                () -> storageService.allocateSpace(command.getTaskId()),
+                () -> storageService.releaseSpace(command.getTaskId())
+            );
+            
+            // 步骤3：发送通知
+            saga.addStep(
+                () -> notificationService.notifyAssignees(command),
+                () -> notificationService.retractNotifications(command.get
+
+notificationService.retractNotifications(command.getTaskId(), NotificationType.TASK_ASSIGNMENT)
+        );
+    }
+
+    /**
+     * 处理任务重新分配事件
+     * 1. 撤回原负责人的任务分配通知
+     * 2. 向新负责人发送任务分配通知
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleTaskReassigned(TaskReassignedEvent event) {
+        log.info("处理任务重新分配事件: taskId={}, oldAssigneeId={}, newAssigneeId={}",
+                event.getTaskId(), event.getOldAssigneeId(), event.getNewAssigneeId());
+        
+        // 并行执行通知操作
+        CompletableFuture.allOf(
+            notifyNewAssignee(event),
+            retractOldAssigneeNotification(event)
+        ).exceptionally(ex -> {
+            log.error("处理任务重新分配通知时发生异常", ex);
+            return null;
+        });
+    }
+
+    private CompletableFuture<Void> notifyNewAssignee(TaskReassignedEvent event) {
+        return CompletableFuture.runAsync(() -> {
+            try {
+                NotificationCommand command = NotificationCommand.builder()
+                    .taskId(event.getTaskId())
+                    .assigneeId(event.getNewAssigneeId())
+                    .notificationType(NotificationType.TASK_ASSIGNMENT)
+                    .content(String.format("您已被分配任务 #%s", event.getTaskId()))
+                    .priority(NotificationPriority.HIGH)
+                    .build();
+                
+                notificationService.sendNotification(command);
+                log.debug("已向新负责人发送任务分配通知: userId={}, taskId={}", 
+                        event.getNewAssigneeId(), event.getTaskId());
+            } catch (Exception e) {
+                log.error("向新负责人发送通知失败", e);
+                throw new NotificationException("发送新负责人通知失败", e);
+            }
+        }, notificationExecutor);
+    }
+
+    private CompletableFuture<Void> retractOldAssigneeNotification(TaskReassignedEvent event) {
+        return CompletableFuture.runAsync(() -> {
+            try {
+                if (event.getOldAssigneeId() != null) {
+                    notificationService.retractNotifications(
+                        event.getTaskId(), 
+                        event.getOldAssigneeId(),
+                        NotificationType.TASK_ASSIGNMENT
+                    );
+                    log.debug("已撤回原负责人的任务分配通知: userId={}, taskId={}",
+                            event.getOldAssigneeId(), event.getTaskId());
+                }
+            } catch (Exception e) {
+                log.error("撤回原负责人通知失败", e);
+                throw new NotificationException("撤回原负责人通知失败", e);
+            }
+        }, notificationExecutor);
+    }
+
+    /**
+     * 处理任务截止日期变更事件
+     * 向所有相关用户发送截止日期提醒
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleTaskDeadlineChanged(TaskDeadlineChangedEvent event) {
+        log.info("处理任务截止日期变更事件: taskId={}, newDeadline={}", 
+                event.getTaskId(), event.getNewDeadline());
+        
+        // 获取任务相关用户（负责人、关注者等）
+        List<Long> relatedUserIds = taskService.getRelatedUserIds(event.getTaskId());
+        
+        if (CollectionUtils.isEmpty(relatedUserIds)) {
+            log.warn("任务无相关用户，跳过截止日期变更通知: taskId={}", event.getTaskId());
+            return;
+        }
+        
+        // 批量发送通知
+        CompletableFuture.runAsync(() -> {
+            relatedUserIds.forEach(userId -> {
+                try {
+                    NotificationCommand command = NotificationCommand.builder()
+                        .taskId(event.getTaskId())
+                        .userId(userId)
+                        .notificationType(NotificationType.DEADLINE_REMINDER)
+                        .content(String.format("任务 #%s 截止日期已变更为 %s", 
+                                event.getTaskId(), 
+                                DateUtil.format(event.getNewDeadline(), "yyyy-MM-dd HH:mm")))
+                        .priority(NotificationPriority.MEDIUM)
+                        .build();
+                    
+                    notificationService.sendNotification(command);
+                } catch (Exception e) {
+                    log.error("向用户发送截止日期变更通知失败: userId={}, taskId={}", 
+                            userId, event.getTaskId(), e);
+                }
+            });
+            
+            log.info("已向 {} 个用户发送截止日期变更通知: taskId={}", 
+                    relatedUserIds.size(), event.getTaskId());
+        }, notificationExecutor);
+    }
+
+    /**
+     * 处理任务状态变更事件
+     * 根据状态类型发送相应的通知
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleTaskStatusChanged(TaskStatusChangedEvent event) {
+        log.info("处理任务状态变更事件: taskId={}, oldStatus={}, newStatus={}",
+                event.getTaskId(), event.getOldStatus(), event.getNewStatus());
+        
+        // 根据状态类型决定通知策略
+        NotificationType notificationType = determineNotificationType(event);
+        if (notificationType == null) {
+            log.debug("无需发送状态变更通知: taskId={}, newStatus={}", 
+                    event.getTaskId(), event.getNewStatus());
+            return;
+        }
+        
+        CompletableFuture.runAsync(() -> {
+            try {
+                // 获取需要通知的用户
+                List<Long> notifyUserIds = getUsersToNotifyForStatusChange(event);
+                
+                notifyUserIds.forEach(userId -> {
+                    NotificationCommand command = NotificationCommand.builder()
+                        .taskId(event.getTaskId())
+                        .userId(userId)
+                        .notificationType(notificationType)
+                        .content(generateStatusChangeContent(event))
+                        .priority(NotificationPriority.MEDIUM)
+                        .build();
+                    
+                    notificationService.sendNotification(command);
+                });
+                
+                log.info("已向 {} 个用户发送状态变更通知: taskId={}, status={}", 
+                        notifyUserIds.size(), event.getTaskId(), event.getNewStatus());
+            } catch (Exception e) {
+                log.error("发送状态变更通知失败", e);
+            }
+        }, notificationExecutor);
+    }
+
+    /**
+     * 根据状态变更确定通知类型
+     */
+    private NotificationType determineNotificationType(TaskStatusChangedEvent event) {
+        switch (event.getNewStatus()) {
+            case COMPLETED:
+                return NotificationType.TASK_COMPLETED;
+            case CANCELLED:
+                return NotificationType.TASK_CANCELLED;
+            case BLOCKED:
+                return NotificationType.TASK_BLOCKED;
+            case REOPENED:
+                return NotificationType.TASK_REOPENED;
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * 获取状态变更需要通知的用户列表
+     */
+    private List<Long> getUsersToNotifyForStatusChange(TaskStatusChangedEvent event) {
+        List<Long> userIds = new ArrayList<>();
+        
+        // 添加任务负责人
+        Long assigneeId = taskService.getTaskAssignee(event.getTaskId());
+        if (assigneeId != null) {
+            userIds.add(assigneeId);
+        }
+        
+        // 添加任务创建者
+        Long creatorId = taskService.getTaskCreator(event.getTaskId());
+        if (creatorId != null && !userIds.contains(creatorId)) {
+            userIds.add(creatorId);
+        }
+        
+        // 添加项目管理员（根据业务需求）
+        List<Long> projectAdmins = projectService.getProjectAdminsByTaskId(event.getTaskId());
+        projectAdmins.forEach(adminId -> {
+            if (!userIds.contains(adminId)) {
+                userIds.add(adminId);
+            }
+        });
+        
+        return userIds;
+    }
+
+    /**
+     * 生成状态变更通知内容
+     */
+    private String generateStatusChangeContent(TaskStatusChangedEvent event) {
+        String taskLink = String.format("%s/tasks/%s", 
+                systemConfig.getFrontendBaseUrl(), event.getTaskId());
+        
+        return String.format("任务 #%s 状态已从 %s 变更为 %s。详情请查看：%s",
+                event.getTaskId(),
+                event.getOldStatus().getDisplayName(),
+                event.getNewStatus().getDisplayName(),
+                taskLink);
+    }
+
+    /**
+     * 清理资源
+     */
+    @PreDestroy
+    public void destroy() {
+        if (notificationExecutor != null) {
+            notificationExecutor.shutdown();
+            try {
+                if (!notificationExecutor.awaitTermination(30, TimeUnit.SECONDS)) {
+                    notificationExecutor.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                notificationExecutor.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+}
+
+// 事件定义（续）
+// 任务重新分配事件
+@Data
+@Builder
+@AllArgsConstructor
+@NoArgsConstructor
+class TaskReassignedEvent {
+    private Long taskId;
+    private Long oldAssigneeId;
+    private Long newAssigneeId;
+    private Long operatorId;
+    private LocalDateTime reassignedTime;
+}
+
+// 任务截止日期变更事件
+@Data
+@Builder
+@AllArgsConstructor
+@NoArgsConstructor
+class TaskDeadlineChangedEvent {
+    private Long taskId;
+    private LocalDateTime oldDeadline;
+    private LocalDateTime newDeadline;
+    private Long operatorId;
+    private LocalDateTime changedTime;
+}
+
+// 任务状态变更事件
+@Data
+@Builder
+@AllArgsConstructor
+@NoArgsConstructor
+class TaskStatusChangedEvent {
+    private Long taskId;
+    private
+
+```java
+private TaskStatus previousStatus;
+    private TaskStatus currentStatus;
+    private Long operatorId;
+    private LocalDateTime changedTime;
+    private String remark;
+
+    // 业务构造函数：用于创建领域事件的核心数据
+    public TaskStatusChangedEvent(Long taskId, 
+                                  TaskStatus previousStatus, 
+                                  TaskStatus currentStatus, 
+                                  Long operatorId, 
+                                  String remark) {
+        this.taskId = taskId;
+        this.previousStatus = previousStatus;
+        this.currentStatus = currentStatus;
+        this.operatorId = operatorId;
+        this.changedTime = LocalDateTime.now();
+        this.remark = remark;
+    }
+
+    // 领域事件标识方法
+    public String getEventId() {
+        return String.format("TASK_STATUS_CHANGED_%s_%s_%s", 
+                taskId, 
+                previousStatus.name(), 
+                currentStatus.name());
+    }
+
+    public String getAggregateId() {
+        return taskId.toString();
+    }
+
+    public String getEventType() {
+        return "TaskStatusChangedEvent";
+    }
+
+    // 业务验证方法
+    public void validate() {
+        if (taskId == null || taskId <= 0) {
+            throw new IllegalArgumentException("任务ID不能为空");
+        }
+        if (previousStatus == null || currentStatus == null) {
+            throw new IllegalArgumentException("任务状态不能为空");
+        }
+        if (previousStatus.equals(currentStatus)) {
+            throw new IllegalArgumentException("任务状态未发生变化");
+        }
+        if (!isValidStatusTransition(previousStatus, currentStatus)) {
+            throw new IllegalStateException(
+                String.format("无效的状态转换: %s -> %s", previousStatus, currentStatus));
+        }
+    }
+
+    // 状态转换验证逻辑（可根据业务需求扩展）
+    private boolean isValidStatusTransition(TaskStatus from, TaskStatus to) {
+        // 示例：简单的状态机验证
+        Map<TaskStatus, Set<TaskStatus>> allowedTransitions = Map.of(
+            TaskStatus.PENDING, Set.of(TaskStatus.IN_PROGRESS, TaskStatus.CANCELLED),
+            TaskStatus.IN_PROGRESS, Set.of(TaskStatus.COMPLETED, TaskStatus.CANCELLED),
+            TaskStatus.COMPLETED, Set.of(TaskStatus.REVIEWING),
+            TaskStatus.REVIEWING, Set.of(TaskStatus.APPROVED, TaskStatus.REJECTED)
+        );
+        
+        return allowedTransitions.getOrDefault(from, Collections.emptySet())
+                .contains(to);
+    }
+
+    // 事件溯源支持方法
+    public Map<String, Object> toEventStoreFormat() {
+        return Map.of(
+            "eventId", getEventId(),
+            "aggregateId", getAggregateId(),
+            "eventType", getEventType(),
+            "payload", Map.of(
+                "taskId", taskId,
+                "previousStatus", previousStatus.name(),
+                "currentStatus", currentStatus.name(),
+                "operatorId", operatorId,
+                "changedTime", changedTime.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                "remark", remark
+            ),
+            "metadata", Map.of(
+                "version", "1.0",
+                "timestamp", System.currentTimeMillis()
+            )
+        );
+    }
+
+    // 工厂方法：从事件存储重建事件
+    public static TaskStatusChangedEvent fromEventStore(Map<String, Object> data) {
+        Map<String, Object> payload = (Map<String, Object>) data.get("payload");
+        
+        TaskStatusChangedEvent event = new TaskStatusChangedEvent(
+            Long.parseLong(payload.get("taskId").toString()),
+            TaskStatus.valueOf(payload.get("previousStatus").toString()),
+            TaskStatus.valueOf(payload.get("currentStatus").toString()),
+            Long.parseLong(payload.get("operatorId").toString()),
+            payload.get("remark").toString()
+        );
+        
+        // 恢复时间戳
+        event.changedTime = LocalDateTime.parse(
+            payload.get("changedTime").toString(),
+            DateTimeFormatter.ISO_LOCAL_DATE_TIME
+        );
+        
+        return event;
+    }
+
+    // Getters (Lombok @Data 会生成，这里显式写出以便理解)
+    public Long getTaskId() { return taskId; }
+    public TaskStatus getPreviousStatus() { return previousStatus; }
+    public TaskStatus getCurrentStatus() { return currentStatus; }
+    public Long getOperatorId() { return operatorId; }
+    public LocalDateTime getChangedTime() { return changedTime; }
+    public String getRemark() { return remark; }
+}
+
+// 配套的状态枚举定义
+enum TaskStatus {
+    PENDING("待处理"),
+    IN_PROGRESS("进行中"),
+    COMPLETED("已完成"),
+    REVIEWING("审核中"),
+    APPROVED("已通过"),
+    REJECTED("已驳回"),
+    CANCELLED("已取消");
+
+    private final String description;
+
+    TaskStatus(String description) {
+        this.description = description;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+}
+```
+
+****
+
+**架构说明：**
+
+1. **领域事件完整性**：事件包含了状态变更前后的完整上下文信息
+2. **业务验证**：内置了状态转换的业务规则验证
+3. **事件溯源支持**：提供序列化和反序列化方法，便于事件存储和重建
+4. **不可变性**：事件一旦创建就不应修改，符合领域事件的本质特性
+5. **可扩展性**：状态转换规则可以配置化，便于业务规则变更

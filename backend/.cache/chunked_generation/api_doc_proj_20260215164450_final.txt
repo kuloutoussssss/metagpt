@@ -1,0 +1,470 @@
+# 项目管理系统 RESTful API 文档
+
+## 1. API 基础信息
+
+### Base URL
+```
+https://api.project-management.com/v1
+```
+
+### 认证方式
+所有受保护的 API 请求必须在 HTTP Header 中包含有效的 JWT Token：
+```
+Authorization: Bearer <access_token>
+```
+
+### 响应格式
+所有 API 响应均采用 JSON 格式，包含以下字段：
+
+**成功响应示例：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    // 实际返回的数据
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+**错误响应示例：**
+```json
+{
+  "code": 401,
+  "message": "Unauthorized",
+  "error": "Invalid token",
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 2. 认证接口
+
+### 2.1 用户注册
+**POST** `/auth/register`
+
+**请求体：**
+```json
+{
+  "username": "john_doe",
+  "email": "john@example.com",
+  "password": "SecurePass123!",
+  "full_name": "John Doe",
+  "role": "member"  // 可选：admin, manager, member
+}
+```
+
+**成功响应：**
+```json
+{
+  "code": 201,
+  "message": "User registered successfully",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "created_at": "2024-01-15T10:30:00Z"
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 2.2 用户登录
+**POST** `/auth/login`
+
+**请求体：**
+```json
+{
+  "email": "john@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+**成功响应：**
+```json
+{
+  "code": 200,
+  "message": "Login successful",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 3600,
+    "user": {
+      "id": "user_123",
+      "username": "john_doe",
+      "email": "john@example.com",
+      "role": "member"
+    }
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 2.3 刷新 Token
+**POST** `/auth/refresh`
+
+**请求头：**
+```
+Authorization: Bearer <refresh_token>
+```
+
+**成功响应：**
+```json
+{
+  "code": 200,
+  "message": "Token refreshed successfully",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 3600
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 3. 用户管理接口
+
+### 3.1 获取用户列表
+**GET** `/users`
+
+**查询参数：**
+- `page` (可选): 页码，默认 1
+- `limit` (可选): 每页数量，默认 20
+- `role` (可选): 按角色过滤
+- `search` (可选): 搜索用户名或邮箱
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "users": [
+      {
+        "id": "user_123",
+        "username": "john_doe",
+        "email": "john@example.com",
+        "full_name": "John Doe",
+        "role": "member",
+        "created_at": "2024-01-15T10:30:00Z",
+        "updated_at": "2024-01-15T10:30:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 100,
+      "page": 1,
+      "limit": 20,
+      "total_pages": 5
+    }
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 3.2 获取单个用户
+**GET** `/users/{user_id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 3.3 更新用户信息
+**PUT** `/users/{user_id}`
+
+**请求体：**
+```json
+{
+  "full_name": "John Smith",
+  "role": "manager"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "User updated successfully",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Smith",
+    "role": "manager",
+    "updated_at": "2024-01-15T10:35:00Z"
+  },
+  "timestamp": "2024-01-15T10:35:00Z"
+}
+```
+
+### 3.4 删除用户
+**DELETE** `/users/{user_id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "User deleted successfully",
+  "data": null,
+  "timestamp": "2024-01-15T10:40:00Z"
+}
+```
+
+## 4. 项目管理接口
+
+### 4.1 创建项目
+**POST** `/projects`
+
+**请求体：**
+```json
+{
+  "name": "Website Redesign",
+  "description": "Redesign company website with modern UI",
+  "status": "planning",  // planning, active, completed, cancelled
+  "start_date": "2024-02-01",
+  "end_date": "2024-06-30",
+  "budget": 50000,
+  "manager_id": "user_123"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 201,
+  "message": "Project created successfully",
+  "data": {
+    "id": "proj_456",
+    "name": "Website Redesign",
+    "description": "Redesign company website with modern UI",
+    "status": "planning",
+    "start_date": "2024-02-01",
+    "end_date": "2024-06-30",
+    "budget": 50000,
+    "manager_id": "user_123",
+    "created_by": "user_123",
+    "created_at": "2024-01-15T10:45:00Z",
+    "updated_at": "2024-01-15T10:45:00Z"
+  },
+  "timestamp": "2024-01-15T10:45:00Z"
+}
+```
+
+### 4.2 获取项目列表
+**GET** `/projects`
+
+**查询参数：**
+- `page` (可选): 页码
+- `limit` (可选): 每页数量
+- `status` (可选): 按状态过滤
+- `manager_id` (可选): 按项目经理过滤
+- `search` (可选): 搜索项目名称
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "projects": [
+      {
+        "id": "proj_456",
+        "name": "Website Redesign",
+        "description": "Redesign company website with modern UI",
+        "status": "planning",
+        "start_date": "2024-02-01",
+        "end_date": "2024-06-30",
+        "budget": 50000,
+        "manager_id": "user_123",
+        "progress": 0,
+        "created_at": "2024-01-15T10:45:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 50,
+      "page": 1,
+      "limit": 20,
+      "total_pages": 3
+
+### 分页信息 (Pagination)
+
+当 API 响应包含列表数据时，通常会使用分页来控制返回的数据量。所有支持分页的列表接口，其响应体中的 `pagination` 对象结构均遵循以下规范：
+
+**响应体示例 (JSON):**
+```json
+{
+  "data": [...],
+  "pagination": {
+    "total": 50,
+    "page": 1,
+    "limit": 20,
+    "total_pages": 3
+  }
+}
+```
+
+**字段说明:**
+
+| 字段 | 类型 | 必须 | 描述 |
+| :--- | :--- | :--- | :--- |
+| `total` | integer | 是 | 符合查询条件的**总记录数**，不受 `page` 和 `limit` 影响。 |
+| `page` | integer | 是 | **当前页码**，从 1 开始计数。 |
+| `limit` | integer | 是 | **每页记录数**（即页面大小）。 |
+| `total_pages` | integer | 是 | **总页数**，根据 `total` 和 `limit` 计算得出。计算公式为：`Math.ceil(total / limit)`。 |
+
+**查询参数约定:**
+客户端在请求分页列表时，应使用以下查询参数：
+- `page`: 指定要获取的页码，默认为 1。
+- `limit`: 指定每页返回的记录数，应有最大值限制（例如 100），默认为 20。
+
+**示例请求:**
+```
+GET /api/v1/resources?page=2&limit=15
+```
+
+**相关说明:**
+1.  **一致性**: 无论请求的 `page` 是否超出范围（例如 `page` > `total_pages`），`pagination` 对象中的 `total` 和 `total_pages` 字段都应反映真实的总数。
+2.  **空列表**: 当 `total` 为 0 时，`data` 应为空数组 `[]`，`page` 为 1，`total_pages` 为 0 或 1（根据业务逻辑定义，建议为 0 以明确表示无数据）。
+3.  **元信息**: `pagination` 对象作为与核心 `data` 并列的元信息，便于客户端进行数据统计和渲染分页控件。
+
+### **4. 错误响应设计**
+
+一个清晰、一致的错误响应格式对于 API 的可用性和可调试性至关重要。它应该能让客户端程序轻松识别错误类型，并向最终用户提供友好的错误信息。
+
+**标准错误响应格式：**
+
+```json
+{
+  "code": "INVALID_PARAMETER",
+  "message": "请求参数 'page_size' 必须为大于 0 的整数。",
+  "details": [
+    {
+      "field": "page_size",
+      "issue": "值 'abc' 不是有效的整数。",
+      "location": "query"
+    }
+  ],
+  "request_id": "req_1234567890abcdef",
+  "timestamp": "2023-10-27T08:30:00Z"
+}
+```
+
+**字段说明：**
+
+| 字段名 | 类型 | 必须 | 描述 |
+| :--- | :--- | :--- | :--- |
+| `code` | String | 是 | **业务错误码**。一个机器可读的、预定义的字符串常量，用于标识错误类别（如 `AUTHENTICATION_FAILED`, `RESOURCE_NOT_FOUND`）。应使用大写蛇形命名法。 |
+| `message` | String | 是 | **面向开发者的错误信息**。清晰、简洁地描述错误原因，便于调试。不应暴露敏感信息（如服务器内部路径、SQL语句）。 |
+| `details` | Array[Object] | 否 | **错误详情数组**。当错误与特定请求参数或字段相关时，提供更详细的诊断信息。 |
+| `details[].field` | String | 否 | 出错的字段或参数名。 |
+| `details[].issue` | String | 否 | 对该字段具体问题的描述。 |
+| `details[].location` | String | 否 | 参数位置，如 `body`, `query`, `path`, `header`。 |
+| `request_id` | String | 否 | **请求唯一标识符**。服务器为每个请求生成的唯一ID，用于服务端日志追踪，在排查问题时极其重要。 |
+| `timestamp` | String | 否 | 错误发生的时间戳（ISO 8601格式）。 |
+
+**常见HTTP状态码与错误码映射：**
+
+| HTTP 状态码 | 含义 | 示例错误码 (`code`) | 适用场景 |
+| :--- | :--- | :--- | :--- |
+| `400 Bad Request` | 客户端请求错误 | `INVALID_PARAMETER`<br>`MISSING_REQUIRED_FIELD`<br>`VALIDATION_ERROR` | 请求参数格式错误、缺失必填字段、数据验证失败。 |
+| `401 Unauthorized` | 未认证 | `INVALID_CREDENTIALS`<br>`TOKEN_EXPIRED`<br>`TOKEN_INVALID` | 缺少、无效或过期的身份凭证。 |
+| `403 Forbidden` | 无权限 | `PERMISSION_DENIED`<br>`INSUFFICIENT_SCOPE` | 凭证有效，但无权访问该资源或执行该操作。 |
+| `404 Not Found` | 资源不存在 | `RESOURCE_NOT_FOUND`<br>`ENDPOINT_NOT_FOUND` | 请求的URI对应的资源或API端点不存在。 |
+| `409 Conflict` | 资源冲突 | `RESOURCE_CONFLICT`<br>`DUPLICATE_ENTRY` | 与服务器当前状态冲突（如创建重复的唯一资源）。 |
+| `429 Too Many Requests` | 请求过多 | `RATE_LIMIT_EXCEEDED` | 客户端在单位时间内发送了过多请求。 |
+| `5xx Server Error` | 服务器内部错误 | `INTERNAL_SERVER_ERROR`<br>`SERVICE_UNAVAILABLE` | 服务器端未知错误。**`message`字段不应透露内部堆栈信息。** |
+
+---
+
+### **5. 版本管理策略**
+
+为了在迭代新功能或进行不兼容的变更时，不影响现有客户端，必须对API进行版本管理。
+
+**推荐方案：URI路径版本化**
+将版本号直接放在API的路径中，清晰直观，易于缓存和调试。
+```
+https://api.example.com/v1/users
+https://api.example.com/v2/users
+```
+
+**版本号语义：**
+*   **主版本 (v1, v2)**: 包含**不向后兼容**的变更（如删除或重命名字段、改变响应结构）。升级主版本需要客户端主动适配。
+*   **次版本 (v1.1, v1.2)**: 包含**向后兼容**的新功能或增强（如添加新字段、新端点）。现有客户端代码应能继续工作。
+
+**最佳实践：**
+1.  **避免破坏性变更**：在设计v1时，应充分考虑扩展性，通过添加而非修改来演进API。
+2.  **设置弃用期**：当计划废弃某个旧版本（如v1）时，应在响应头（如 `Deprecation: true` 或自定义头 `X-API-Version-Deprecated`）和文档中明确通知，并给予客户端足够的迁移时间（如6-12个月）。
+3.  **默认版本**：访问根路径或未指定版本时，应重定向或指向一个稳定的默认版本（通常是当前最新主版本）。
+
+---
+
+### **6. 安全与认证**
+
+**1. 强制使用HTTPS**
+所有API通信必须通过HTTPS（TLS）进行，以确保数据传输的机密性和完整性。
+
+**2. 认证机制**
+*   **API Token / Bearer Token**: 最常用的REST API认证方式。客户端在 `Authorization` 请求头中携带令牌。
+    ```
+    Authorization: Bearer <your_api_token_here>
+    ```
+*   **OAuth 2.0**: 适用于需要第三方授权或更复杂权限控制的场景。推荐使用 **OAuth 2.0 Client Credentials Flow**（机器对机器）或 **Authorization Code Flow with PKCE**（用户授权的客户端应用）。
+
+**3. 授权**
+认证解决“你是谁”，授权解决“你能做什么”。应在服务端实现基于角色（RBAC）或属性（ABAC）的访问控制，确保用户只能访问其权限范围内的资源。
+
+**4. 限流与配额**
+为防止滥用和保证服务稳定性，必须实施API限流。
+*   在响应头中返回限流信息，帮助客户端调整请求频率：
+    ```
+    X-RateLimit-Limit: 1000
+    X-RateLimit-Remaining: 997
+    X-RateLimit-Reset: 1666861200
+    ```
+
+---
+
+### **7. 可发现性与文档**
+
+一个优秀的API应该是自描述和易于发现的。
+
+**1. 提供根端点**
+`GET /` 或 `GET /v1/` 应返回一个包含API基本信息、可用资源链接（HATEOAS风格）和文档地址的响应。
+
+**2. 使用OpenAPI规范**
+使用 **OpenAPI Specification (OAS)** 来定义和描述你的API。这能带来以下好处：
+*   生成交互式、可视化的API文档（如使用 Swagger UI 或 ReDoc）。
+*   自动生成客户端SDK和服务器端桩代码。
+*   便于进行自动化测试和验证。
+
+**3. 维护完整的开发者文档**
+文档应包括：
+*   **快速入门指南**
+*   **详细的端点参考**（参数、请求/响应示例、错误码）
+*   **认证指南**
+*   **各语言SDK的使用示例**
+*   **最佳实践和常见问题**
+
+---
+
+### **总结**
+
+设计一个优秀的RESTful API是一个系统工程，需要在前述的**资源建模、端点设计、状态码应用、请求/响应格式、错误处理、版本管理、安全性和文档化**等各个方面遵循一致的原则和最佳实践。其核心目标是构建一个**直观、健壮、安全且易于维护和集成**的接口，从而为客户端开发者提供卓越的体验，并支撑业务的长期稳定发展。
+
+****

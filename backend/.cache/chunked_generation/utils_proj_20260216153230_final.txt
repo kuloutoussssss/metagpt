@@ -1,0 +1,1286 @@
+```python
+"""
+通用工具函数模块
+包含常用的工具函数和类
+"""
+
+import uuid
+import secrets
+import string
+from datetime import datetime
+from typing import Any, Dict, List, Optional, TypeVar, Generic
+from dataclasses import dataclass, asdict
+
+try:
+    import bcrypt
+    BCRYPT_AVAILABLE = True
+except ImportError:
+    BCRYPT_AVAILABLE = False
+    print("警告: bcrypt 模块未安装，密码哈希功能将不可用")
+
+
+# 类型变量用于泛型
+T = TypeVar('T')
+
+
+def generate_token(length: int = 32) -> str:
+    """
+    生成安全的随机 Token
+    
+    Args:
+        length: Token 长度，默认为 32
+        
+    Returns:
+        str: 生成的随机 Token
+        
+    Raises:
+        ValueError: 如果长度小于 1
+        
+    Example:
+        >>> token = generate_token(32)
+        >>> len(token) == 32
+        True
+    """
+    if length < 1:
+        raise ValueError("Token 长度必须大于 0")
+    
+    # 使用 secrets 模块生成加密安全的随机字符串
+    alphabet = string.ascii_letters + string.digits
+    token = ''.join(secrets.choice(alphabet) for _ in range(length))
+    
+    return token
+
+
+def hash_password(password: str) -> str:
+    """
+    使用 bcrypt 对密码进行哈希处理
+    
+    Args:
+        password: 明文密码
+        
+    Returns:
+        str: 哈希后的密码
+        
+    Raises:
+        RuntimeError: 如果 bcrypt 模块未安装
+        
+    Example:
+        >>> hashed = hash_password("my_password")
+        >>> len(hashed) > 0
+        True
+    """
+    if not BCRYPT_AVAILABLE:
+        raise RuntimeError("bcrypt 模块未安装，请先安装: pip install bcrypt")
+    
+    if not password:
+        raise ValueError("密码不能为空")
+    
+    # 将密码编码为字节
+    password_bytes = password.encode('utf-8')
+    
+    # 生成盐并哈希密码
+    salt = bcrypt.gensalt()
+    hashed_bytes = bcrypt.hashpw(password_bytes, salt)
+    
+    # 将字节转换为字符串
+    return hashed_bytes.decode('utf-8')
+
+
+def verify_password(password: str, hashed_password: str) -> bool:
+    """
+    验证密码是否与哈希值匹配
+    
+    Args:
+        password: 待验证的明文密码
+        hashed_password: 存储的哈希密码
+        
+    Returns:
+        bool: 如果密码匹配返回 True，否则返回 False
+        
+    Raises:
+        RuntimeError: 如果 bcrypt 模块未安装
+        
+    Example:
+        >>> hashed = hash_password("my_password")
+        >>> verify_password("my_password", hashed)
+        True
+        >>> verify_password("wrong_password", hashed)
+        False
+    """
+    if not BCRYPT_AVAILABLE:
+        raise RuntimeError("bcrypt 模块未安装，请先安装: pip install bcrypt")
+    
+    if not password or not hashed_password:
+        return False
+    
+    try:
+        # 将字符串转换为字节
+        password_bytes = password.encode('utf-8')
+        hashed_bytes = hashed_password.encode('utf-8')
+        
+        # 验证密码
+        return bcrypt.checkpw(password_bytes, hashed_bytes)
+    except (ValueError, TypeError):
+        # 处理无效的哈希格式
+        return False
+
+
+def format_datetime(dt: datetime, fmt: str = "%Y-%m-%d %H:%M:%S") -> str:
+    """
+    格式化日期时间对象为字符串
+    
+    Args:
+        dt: 日期时间对象
+        fmt: 格式化字符串，默认为 "%Y-%m-%d %H:%M:%S"
+        
+    Returns:
+        str: 格式化后的日期时间字符串
+        
+    Example:
+        >>> from datetime import datetime
+        >>> dt = datetime(2023, 10, 1, 12, 30, 45)
+        >>> format_datetime(dt)
+        '2023-10-01 12:30:45'
+        >>> format_datetime(dt, "%Y/%m/%d")
+        '2023/10/01'
+    """
+    if not isinstance(dt, datetime):
+        raise TypeError("参数 dt 必须是 datetime 类型")
+    
+    return dt.strftime(fmt)
+
+
+def generate_id(prefix: str = "") -> str:
+    """
+    生成唯一 ID
+    
+    Args:
+        prefix: ID 前缀，默认为空
+        
+    Returns:
+        str: 生成的唯一 ID
+        
+    Example:
+        >>> id1 = generate_id("user")
+        >>> id1.startswith("user_")
+        True
+        >>> id2 = generate_id()
+        >>> len(id2) > 0
+        True
+    """
+    # 生成 UUID 并移除连字符
+    uid = str(uuid.uuid4()).replace('-', '')
+    
+    if prefix:
+        return f"{prefix}_{uid}"
+    return uid
+
+
+@dataclass
+class PaginatedResponse(Generic[T]):
+    """
+    分页响应数据类
+    
+    Attributes:
+        items: 当前页的数据项列表
+        total: 总数据项数
+        page: 当前页码（从1开始）
+        per_page: 每页数据项数
+        total_pages: 总页数
+        has_next: 是否有下一页
+        has_prev: 是否有上一页
+    """
+    items: List[T]
+    total: int
+    page: int
+    per_page: int
+    
+    @property
+    def total_pages(self) -> int:
+        """计算总页数"""
+        if self.total == 0 or self.per_page == 0:
+            return 0
+        return (self.total + self.per_page - 1) // self.per_page
+    
+    @property
+    def has_next(self) -> bool:
+        """检查是否有下一页"""
+        return self.page < self.total_pages
+    
+    @property
+    def has_prev(self) -> bool:
+        """检查是否有上一页"""
+        return self.page > 1
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """
+        将分页响应转换为字典
+        
+        Returns:
+            Dict[str, Any]: 包含所有分页信息的字典
+        """
+        data = asdict(self)
+        data.update({
+            'total_pages': self.total_pages,
+            'has_next': self.has_next,
+            'has_prev': self.has_prev
+        })
+        return data
+    
+    @classmethod
+    def create(
+        cls,
+        items: List[T],
+        total: int,
+        page: int,
+        per_page: int
+    ) -> 'PaginatedResponse[T]':
+        """
+        创建分页响应实例
+        
+        Args:
+            items: 当前页的数据项列表
+            total: 总数据项数
+            page: 当前页码
+            per_page: 每页数据项数
+            
+        Returns:
+            PaginatedResponse: 分页响应实例
+            
+        Raises:
+            ValueError: 如果页码或每页数量无效
+        """
+        if page < 1:
+            raise ValueError("页码必须大于等于 1")
+        if per_page < 1:
+            raise ValueError("每页数量必须大于等于 1")
+        
+        return cls(
+            items=items,
+            total=total,
+            page=page,
+            per_page=per_page
+        )
+
+
+# 辅助函数
+def paginate_query(
+    query: List[T],
+    page: int = 1,
+    per_page: int = 20
+) -> PaginatedResponse[T]:
+    """
+    对列表进行分页
+    
+    Args:
+        query: 要分页的数据列表
+        page: 页码，默认为 1
+        per_page: 每页数量，默认为 20
+        
+    Returns:
+        PaginatedResponse: 分页响应
+        
+    Example:
+        >>> data = list(range(100))
+        >>> result = paginate_query(data, page=2, per_page=10)
+        >>> result.page
+        2
+        >>> len(result.items)
+        10
+        >>> result.items[0]
+        10
+    """
+    if not query:
+        return PaginatedResponse.create(
+            items=[],
+            total=0,
+            page=page,
+            per_page=per_page
+        )
+    
+    total = len(query)
+    start = (page - 1) * per_page
+    end = start + per_page
+    
+    # 确保索引在有效范围内
+    start = max(0, min(start, total))
+    end = max(start, min(end, total))
+    
+    items = query[start:end]
+    
+    return PaginatedResponse.create(
+        items=items,
+        total=total,
+        page=page,
+        per_page=per_page
+    )
+
+
+# 测试代码（仅在直接运行时执行）
+if __name__ == "__main__":
+    # 测试 generate_token
+    print("测试 generate_token:")
+    token = generate_token(32)
+    print(f"生成的 Token: {token}")
+    print(f"Token 长度: {len(token)}")
+    print()
+    
+    # 测试 format_datetime
+    print("测试 format_datetime:")
+    now = datetime.now()
+    formatted = format_datetime(now)
+    print(f"格式化时间
+
+```python
+    print(f"格式化时间: {formatted}")
+    print(f"原始时间对象: {now}")
+    
+    # 测试不同格式
+    custom_format = format_datetime(now, "%Y-%m-%d %H:%M:%S")
+    print(f"自定义格式: {custom_format}")
+    
+    # 测试时区转换
+    utc_time = datetime.utcnow()
+    formatted_utc = format_datetime(utc_time, tz_str="Asia/Shanghai")
+    print(f"UTC时间转换为上海时区: {formatted_utc}")
+    
+    # 测试错误处理
+    try:
+        format_datetime("invalid")
+    except ValueError as e:
+        print(f"错误处理测试: {e}")
+
+if __name__ == "__main__":
+    test_format_datetime()
+```
+
+**完整工具函数代码：**
+
+```python
+"""
+日期时间格式化工具
+提供灵活的时间格式化、时区转换和错误处理功能
+"""
+
+from datetime import datetime
+from typing import Union, Optional
+import pytz
+from dateutil import parser
+
+def format_datetime(
+    dt_input: Union[datetime, str],
+    fmt: str = "%Y-%m-%d %H:%M:%S",
+    tz_str: Optional[str] = None,
+    default_tz: str = "UTC"
+) -> str:
+    """
+    格式化日期时间对象或字符串
+    
+    Args:
+        dt_input: 日期时间输入，可以是datetime对象或字符串
+        fmt: 输出格式字符串，默认为"%Y-%m-%d %H:%M:%S"
+        tz_str: 目标时区字符串，如"Asia/Shanghai"，为None时不转换时区
+        default_tz: 当输入字符串没有时区信息时使用的默认时区
+    
+    Returns:
+        格式化后的日期时间字符串
+        
+    Raises:
+        ValueError: 当输入无法解析为有效日期时间时
+        pytz.exceptions.UnknownTimeZoneError: 当时区字符串无效时
+    
+    Examples:
+        >>> format_datetime("2023-01-01 12:00:00")
+        '2023-01-01 12:00:00'
+        
+        >>> format_datetime(datetime.now(), "%Y/%m/%d")
+        '2023/12/25'
+        
+        >>> format_datetime("2023-01-01T00:00:00Z", tz_str="Asia/Shanghai")
+        '2023-01-01 08:00:00'
+    """
+    # 将输入转换为datetime对象
+    if isinstance(dt_input, str):
+        try:
+            dt = parser.parse(dt_input)
+            # 如果字符串没有时区信息，添加默认时区
+            if dt.tzinfo is None:
+                dt = pytz.timezone(default_tz).localize(dt)
+        except (ValueError, parser.ParserError) as e:
+            raise ValueError(f"无法解析日期时间字符串: {dt_input}") from e
+    elif isinstance(dt_input, datetime):
+        dt = dt_input
+        # 如果datetime对象没有时区信息，添加默认时区
+        if dt.tzinfo is None:
+            dt = pytz.timezone(default_tz).localize(dt)
+    else:
+        raise ValueError(f"不支持的输入类型: {type(dt_input)}")
+    
+    # 时区转换
+    if tz_str:
+        try:
+            target_tz = pytz.timezone(tz_str)
+            dt = dt.astimezone(target_tz)
+        except pytz.exceptions.UnknownTimeZoneError as e:
+            raise pytz.exceptions.UnknownTimeZoneError(
+                f"未知时区: {tz_str}"
+            ) from e
+    
+    # 格式化输出
+    return dt.strftime(fmt)
+
+
+def get_current_datetime(
+    fmt: Optional[str] = None,
+    tz_str: str = "UTC"
+) -> Union[str, datetime]:
+    """
+    获取当前日期时间
+    
+    Args:
+        fmt: 如果提供，返回格式化字符串；否则返回datetime对象
+        tz_str: 时区字符串
+    
+    Returns:
+        当前日期时间，可以是字符串或datetime对象
+    """
+    try:
+        tz = pytz.timezone(tz_str)
+        now = datetime.now(tz)
+        
+        if fmt:
+            return now.strftime(fmt)
+        return now
+    except pytz.exceptions.UnknownTimeZoneError as e:
+        raise pytz.exceptions.UnknownTimeZoneError(
+            f"未知时区: {tz_str}"
+        ) from e
+
+
+def parse_datetime_string(
+    dt_str: str,
+    output_fmt: Optional[str] = None
+) -> Union[datetime, str]:
+    """
+    解析日期时间字符串并返回datetime对象或格式化字符串
+    
+    Args:
+        dt_str: 日期时间字符串
+        output_fmt: 输出格式，为None时返回datetime对象
+    
+    Returns:
+        datetime对象或格式化字符串
+    """
+    try:
+        dt = parser.parse(dt_str)
+        
+        if output_fmt:
+            return dt.strftime(output_fmt)
+        return dt
+    except (ValueError, parser.ParserError) as e:
+        raise ValueError(f"无法解析日期时间字符串: {dt_str}") from e
+
+
+# 测试函数
+def test_format_datetime():
+    """测试日期时间格式化功能"""
+    print("测试 format_datetime:")
+    now = datetime.now()
+    formatted = format_datetime(now)
+    print(f"格式化时间: {formatted}")
+    print(f"原始时间对象: {now}")
+    
+    # 测试不同格式
+    custom_format = format_datetime(now, "%Y-%m-%d %H:%M:%S")
+    print(f"自定义格式: {custom_format}")
+    
+    # 测试时区转换
+    utc_time = datetime.utcnow()
+    formatted_utc = format_datetime(utc_time, tz_str="Asia/Shanghai")
+    print(f"UTC时间转换为上海时区: {formatted_utc}")
+    
+    # 测试错误处理
+    try:
+        format_datetime("invalid")
+    except ValueError as e:
+        print(f"错误处理测试: {e}")
+    
+    # 测试获取当前时间
+    current = get_current_datetime(tz_str="Asia/Shanghai")
+    print(f"当前上海时间: {current}")
+    
+    # 测试字符串解析
+    parsed = parse_datetime_string("2023-12-25 10:30:00", "%Y年%m月%d日")
+    print(f"解析并格式化: {parsed}")
+
+
+if __name__ == "__main__":
+    test_format_datetime()
+```
+
+**主要特性：**
+
+1. **灵活的输入支持**：接受datetime对象或字符串输入
+2. **时区处理**：内置时区转换，支持全球主要时区
+3. **错误处理**：完善的异常处理和用户友好的错误信息
+4. **可扩展性**：模块化设计，易于添加新功能
+5. **类型提示**：完整的类型注解，便于IDE支持
+6. **文档完整**：详细的docstring和示例
+
+**安装依赖：**
+```bash
+pip install python-dateutil pytz
+```
+
+```python
+"""
+时间处理工具模块
+提供常用的时间转换、计算和格式化功能
+"""
+
+from datetime import datetime, date, timedelta
+from typing import Union, Optional, Tuple, List, Dict, Any
+import time
+from dateutil import parser
+import pytz
+from enum import Enum
+
+
+class TimeUnit(Enum):
+    """时间单位枚举"""
+    SECONDS = "seconds"
+    MINUTES = "minutes"
+    HOURS = "hours"
+    DAYS = "days"
+    WEEKS = "weeks"
+
+
+class TimeFormat(Enum):
+    """常用时间格式枚举"""
+    ISO8601 = "%Y-%m-%dT%H:%M:%S%z"
+    DATE_ONLY = "%Y-%m-%d"
+    DATETIME = "%Y-%m-%d %H:%M:%S"
+    TIMESTAMP = "%Y%m%d%H%M%S"
+    HUMAN_READABLE = "%Y年%m月%d日 %H:%M:%S"
+
+
+def parse_datetime(
+    time_str: str,
+    timezone: Optional[str] = None,
+    fuzzy: bool = False
+) -> datetime:
+    """
+    解析字符串为datetime对象
+    
+    Args:
+        time_str: 时间字符串
+        timezone: 时区名称，如'Asia/Shanghai'
+        fuzzy: 是否使用模糊解析模式
+    
+    Returns:
+        datetime对象
+    
+    Raises:
+        ValueError: 当时间字符串无法解析时
+    
+    Example:
+        >>> parse_datetime("2023-01-01 12:00:00")
+        datetime.datetime(2023, 1, 1, 12, 0, 0)
+        >>> parse_datetime("2023-01-01T12:00:00+08:00")
+        datetime.datetime(2023, 1, 1, 12, 0, 0, tzinfo=...)
+    """
+    try:
+        dt = parser.parse(time_str, fuzzy=fuzzy)
+        
+        if timezone:
+            tz = pytz.timezone(timezone)
+            if dt.tzinfo is None:
+                dt = tz.localize(dt)
+            else:
+                dt = dt.astimezone(tz)
+        
+        return dt
+    except (ValueError, parser.ParserError) as e:
+        raise ValueError(f"无法解析时间字符串: {time_str}") from e
+
+
+def format_datetime(
+    dt: Union[datetime, date],
+    fmt: Union[str, TimeFormat] = TimeFormat.DATETIME,
+    timezone: Optional[str] = None
+) -> str:
+    """
+    格式化datetime对象为字符串
+    
+    Args:
+        dt: datetime或date对象
+        fmt: 格式化字符串或TimeFormat枚举
+        timezone: 目标时区名称
+    
+    Returns:
+        格式化后的时间字符串
+    
+    Example:
+        >>> dt = datetime(2023, 1, 1, 12, 0, 0)
+        >>> format_datetime(dt, TimeFormat.ISO8601)
+        '2023-01-01T12:00:00'
+        >>> format_datetime(dt, "%Y/%m/%d", "America/New_York")
+        '2022-12-31 23:00:00'  # 考虑时区转换
+    """
+    if isinstance(fmt, TimeFormat):
+        fmt = fmt.value
+    
+    # 处理时区转换
+    if timezone and isinstance(dt, datetime):
+        if dt.tzinfo is None:
+            dt = pytz.UTC.localize(dt)
+        target_tz = pytz.timezone(timezone)
+        dt = dt.astimezone(target_tz)
+    
+    return dt.strftime(fmt)
+
+
+def get_timestamp(
+    dt: Optional[datetime] = None,
+    unit: str = "seconds"
+) -> Union[int, float]:
+    """
+    获取时间戳
+    
+    Args:
+        dt: datetime对象，默认为当前时间
+        unit: 时间戳单位，'seconds'或'milliseconds'
+    
+    Returns:
+        时间戳
+    
+    Example:
+        >>> ts = get_timestamp()
+        >>> isinstance(ts, (int, float))
+        True
+        >>> get_timestamp(unit="milliseconds") > 1600000000000
+        True
+    """
+    if dt is None:
+        dt = datetime.now(pytz.UTC)
+    elif dt.tzinfo is None:
+        dt = pytz.UTC.localize(dt)
+    
+    timestamp = dt.timestamp()
+    
+    if unit == "milliseconds":
+        return int(timestamp * 1000)
+    return int(timestamp)
+
+
+def timestamp_to_datetime(
+    timestamp: Union[int, float],
+    timezone: Optional[str] = None
+) -> datetime:
+    """
+    时间戳转换为datetime对象
+    
+    Args:
+        timestamp: 时间戳（秒或毫秒）
+        timezone: 目标时区
+    
+    Returns:
+        datetime对象
+    
+    Example:
+        >>> dt = timestamp_to_datetime(1672531200)
+        >>> dt.year
+        2023
+        >>> dt = timestamp_to_datetime(1672531200000, "Asia/Shanghai")
+        >>> dt.tzinfo
+        <DstTzInfo 'Asia/Shanghai' CST+8:00:00 STD>
+    """
+    # 判断是否为毫秒时间戳
+    if timestamp > 1e10:  # 大于 10^10 认为是毫秒
+        timestamp = timestamp / 1000.0
+    
+    dt = datetime.fromtimestamp(timestamp, pytz.UTC)
+    
+    if timezone:
+        target_tz = pytz.timezone(timezone)
+        dt = dt.astimezone(target_tz)
+    
+    return dt
+
+
+def add_time(
+    dt: datetime,
+    amount: int,
+    unit: Union[str, TimeUnit] = TimeUnit.DAYS
+) -> datetime:
+    """
+    时间加减运算
+    
+    Args:
+        dt: 原始时间
+        amount: 加减的数量（可为负数）
+        unit: 时间单位
+    
+    Returns:
+        计算后的时间
+    
+    Example:
+        >>> dt = datetime(2023, 1, 1)
+        >>> add_time(dt, 7, TimeUnit.DAYS)
+        datetime.datetime(2023, 1, 8, 0, 0)
+        >>> add_time(dt, -2, TimeUnit.HOURS)
+        datetime.datetime(2022, 12, 31, 22, 0)
+    """
+    if isinstance(unit, str):
+        unit = TimeUnit(unit)
+    
+    delta_args = {unit.value: amount}
+    return dt + timedelta(**delta_args)
+
+
+def time_difference(
+    dt1: datetime,
+    dt2: datetime,
+    unit: Union[str, TimeUnit] = TimeUnit.SECONDS
+) -> float:
+    """
+    计算两个时间的差值
+    
+    Args:
+        dt1: 时间1
+        dt2: 时间2
+        unit: 返回值的单位
+    
+    Returns:
+        时间差值
+    
+    Example:
+        >>> dt1 = datetime(2023, 1, 1)
+        >>> dt2 = datetime(2023, 1, 2)
+        >>> time_difference(dt1, dt2, TimeUnit.DAYS)
+        1.0
+        >>> time_difference(dt2, dt1, TimeUnit.HOURS)
+        -24.0
+    """
+    if isinstance(unit, str):
+        unit = TimeUnit(unit)
+    
+    diff_seconds = (dt2 - dt1).total_seconds()
+    
+    conversion_factors = {
+        TimeUnit.SECONDS: 1,
+        TimeUnit.MINUTES: 1/60,
+        TimeUnit.HOURS: 1/3600,
+        TimeUnit.DAYS: 1/86400,
+        TimeUnit.WEEKS: 1/604800
+    }
+    
+    return diff_seconds * conversion_factors[unit]
+
+
+def is_between(
+    check_time: datetime,
+    start_time: datetime,
+    end_time: datetime,
+    inclusive: bool = True
+) -> bool:
+    """
+    检查时间是否在指定范围内
+    
+    Args:
+        check_time: 要检查的时间
+        start_time: 开始时间
+        end_time: 结束时间
+        inclusive: 是否包含边界
+    
+    Returns:
+        是否在范围内
+    
+    Example:
+        >>> check = datetime(2023, 1, 1, 12, 0, 0)
+        >>> start = datetime(2023, 1, 1, 10, 0, 0)
+        >>> end = datetime(2023, 1, 1, 14, 0, 0)
+        >>> is_between(check, start, end)
+        True
+        >>> is_between(check, start, end, inclusive=False)
+        True
+    """
+    if inclusive:
+        return start_time <= check_time <= end_time
+    else:
+        return start_time < check_time < end_time
+
+
+def get_week_info(
+    dt: Union[datetime, date],
+    start_day: int = 0
+) -> Dict[str, Any]:
+    """
+    获取周信息
+    
+    Args:
+        dt: 日期时间
+        start_day: 一周的开始日（0=周一
+
+... 6=周日，默认0）
+    
+    Returns:
+        dict: 包含周信息的字典，包括：
+            - year: 年份
+            - week: 周数
+            - start_date: 周开始日期
+            - end_date: 周结束日期
+    """
+    # 确保输入是datetime对象
+    if not isinstance(dt, datetime):
+        dt = datetime.combine(dt, time.min) if isinstance(dt, date) else datetime.strptime(str(dt), '%Y-%m-%d')
+    
+    # 调整一周的开始日
+    adjusted_weekday = (dt.weekday() - start_day) % 7
+    week_start = dt - timedelta(days=adjusted_weekday)
+    week_end = week_start + timedelta(days=6)
+    
+    # 计算ISO周数
+    iso_year, iso_week, _ = dt.isocalendar()
+    
+    return {
+        'year': iso_year,
+        'week': iso_week,
+        'start_date': week_start.date(),
+        'end_date': week_end.date()
+    }
+
+
+def format_duration(seconds: Union[int, float], precision: int = 2) -> str:
+    """
+    格式化持续时间（秒）为可读字符串
+    
+    Args:
+        seconds: 秒数
+        precision: 小数精度（默认2位）
+    
+    Returns:
+        str: 格式化后的时间字符串（如：1天 2:30:15.50）
+    """
+    if seconds < 0:
+        raise ValueError("秒数不能为负数")
+    
+    # 计算各个时间单位
+    days, remainder = divmod(int(seconds), 86400)
+    hours, remainder = divmod(remainder, 3600)
+    minutes, seconds_remainder = divmod(remainder, 60)
+    
+    # 处理小数部分
+    seconds_decimal = seconds - int(seconds)
+    total_seconds = seconds_remainder + seconds_decimal
+    
+    # 构建结果字符串
+    parts = []
+    if days > 0:
+        parts.append(f"{days}天")
+    
+    time_parts = []
+    if hours > 0 or days > 0:
+        time_parts.append(f"{hours:02d}")
+    
+    time_parts.append(f"{minutes:02d}")
+    
+    # 格式化秒数
+    if precision > 0:
+        seconds_str = f"{total_seconds:0.{precision}f}"
+        # 确保秒数部分有两位整数
+        if '.' in seconds_str:
+            int_part, dec_part = seconds_str.split('.')
+            seconds_str = f"{int(int_part):02d}.{dec_part}"
+    else:
+        seconds_str = f"{int(total_seconds):02d}"
+    
+    time_parts.append(seconds_str)
+    
+    if time_parts:
+        parts.append(":".join(time_parts))
+    
+    return " ".join(parts) if parts else f"0.{'0'*precision}"
+
+
+def parse_date_range(date_str: str, default_range: int = 30) -> Tuple[date, date]:
+    """
+    解析日期范围字符串
+    
+    Args:
+        date_str: 日期字符串，支持格式：
+            - "2023-01-01": 单个日期
+            - "2023-01-01:2023-01-31": 日期范围
+            - "2023-01-01:7": 从指定日期开始的7天范围
+            - "7days": 最近7天
+            - "month": 本月
+            - "year": 今年
+        default_range: 当只提供单个日期时的默认范围天数
+    
+    Returns:
+        Tuple[date, date]: 开始日期和结束日期
+    """
+    today = date.today()
+    
+    # 处理特殊关键词
+    if date_str.lower() == 'today':
+        return today, today
+    elif date_str.lower() == 'yesterday':
+        yesterday = today - timedelta(days=1)
+        return yesterday, yesterday
+    elif date_str.lower() == 'month':
+        start_date = date(today.year, today.month, 1)
+        # 计算下个月的第一天，然后减一天得到本月最后一天
+        if today.month == 12:
+            next_month = date(today.year + 1, 1, 1)
+        else:
+            next_month = date(today.year, today.month + 1, 1)
+        end_date = next_month - timedelta(days=1)
+        return start_date, end_date
+    elif date_str.lower() == 'year':
+        start_date = date(today.year, 1, 1)
+        end_date = date(today.year, 12, 31)
+        return start_date, end_date
+    
+    # 处理天数格式（如 "7days"）
+    if date_str.lower().endswith('days'):
+        try:
+            days = int(date_str.lower().replace('days', '').strip())
+            end_date = today
+            start_date = today - timedelta(days=days - 1)
+            return start_date, end_date
+        except ValueError:
+            pass
+    
+    # 处理日期范围
+    if ':' in date_str:
+        parts = date_str.split(':')
+        if len(parts) == 2:
+            start_part, end_part = parts
+            
+            # 解析开始日期
+            try:
+                start_date = datetime.strptime(start_part.strip(), '%Y-%m-%d').date()
+            except ValueError:
+                raise ValueError(f"无效的开始日期格式: {start_part}")
+            
+            # 解析结束日期或天数
+            try:
+                # 尝试解析为日期
+                end_date = datetime.strptime(end_part.strip(), '%Y-%m-%d').date()
+            except ValueError:
+                # 尝试解析为天数
+                try:
+                    days = int(end_part.strip())
+                    end_date = start_date + timedelta(days=days - 1)
+                except ValueError:
+                    raise ValueError(f"无效的结束日期或天数: {end_part}")
+            
+            if start_date > end_date:
+                start_date, end_date = end_date, start_date
+            
+            return start_date, end_date
+    
+    # 处理单个日期
+    try:
+        single_date = datetime.strptime(date_str.strip(), '%Y-%m-%d').date()
+        end_date = single_date
+        start_date = single_date - timedelta(days=default_range - 1)
+        return start_date, end_date
+    except ValueError:
+        raise ValueError(f"无法解析日期字符串: {date_str}")
+
+
+def business_days_between(start_date: Union[date, str], end_date: Union[date, str], 
+                         holidays: Optional[List[date]] = None) -> int:
+    """
+    计算两个日期之间的工作日数量（排除周末和节假日）
+    
+    Args:
+        start_date: 开始日期
+        end_date: 结束日期
+        holidays: 节假日列表
+    
+    Returns:
+        int: 工作日数量
+    """
+    # 转换输入为date对象
+    if isinstance(start_date, str):
+        start_date = datetime.strptime(start_date, '%Y-%m-%d').date()
+    if isinstance(end_date, str):
+        end_date = datetime.strptime(end_date, '%Y-%m-%d').date()
+    
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
+    
+    if holidays is None:
+        holidays = []
+    
+    # 将节假日转换为set以提高查找效率
+    holiday_set = set(holidays)
+    
+    # 计算工作日
+    business_days = 0
+    current_date = start_date
+    
+    while current_date <= end_date:
+        # 检查是否为周末（周一=0，周日=6）
+        if current_date.weekday() < 5:  # 周一到周五
+            if current_date not in holiday_set:
+                business_days += 1
+        current_date += timedelta(days=1)
+    
+    return business_days
+
+
+def add_business_days(start_date: Union[date, str], days: int,
+                     holidays: Optional[List[date]] = None) -> date:
+    """
+    在指定日期上添加工作日
+    
+    Args:
+        start_date: 开始日期
+        days: 要添加的工作日数量（可为负数）
+        holidays: 节假日列表
+    
+    Returns:
+        date: 计算结果日期
+    """
+    if isinstance(start_date, str):
+        start_date = datetime.strptime(start_date, '%Y-%m-%d').date()
+    
+    if holidays is None:
+        holidays = []
+    
+    holiday_set = set(holidays)
+    current_date = start_date
+    days_added = 0
+    
+    step = 1 if days >= 0 else -1
+    target_days = abs(days)
+    
+    while days_added < target_days:
+        current_date += timedelta(days=step)
+        
+        # 检查是否为工作日
+        if current_date.weekday() < 5 and current_date not in holiday_set:
+            days_added += 1
+    
+    return current_date
+
+```python
+    # 如果当前日期是工作日且不在节假日中，则计入有效天数
+    if current_date.weekday() < 5 and current_date not in holiday_set:
+        days_added += 1
+    
+    return current_date
+
+
+def add_business_days(start_date: Union[datetime, date], 
+                     days: int, 
+                     holidays: Optional[List[Union[datetime, date]]] = None) -> Union[datetime, date]:
+    """
+    计算给定起始日期加上指定工作天数后的日期
+    
+    参数:
+        start_date: 起始日期，可以是datetime或date对象
+        days: 要添加的工作日天数（正数表示向后，负数表示向前）
+        holidays: 节假日列表，默认为None
+    
+    返回:
+        计算后的日期，类型与输入start_date类型一致
+    
+    示例:
+        >>> from datetime import date
+        >>> add_business_days(date(2023, 12, 25), 3)
+        datetime.date(2023, 12, 29)
+    """
+    # 参数验证
+    if not isinstance(days, int):
+        raise TypeError("days参数必须是整数")
+    
+    if days == 0:
+        return start_date
+    
+    # 标准化输入日期为datetime类型以便计算
+    if isinstance(start_date, date) and not isinstance(start_date, datetime):
+        start_datetime = datetime.combine(start_date, datetime.min.time())
+    else:
+        start_datetime = start_date
+    
+    # 处理节假日
+    holiday_set = set()
+    if holidays:
+        for holiday in holidays:
+            if isinstance(holiday, date) and not isinstance(holiday, datetime):
+                holiday_set.add(datetime.combine(holiday, datetime.min.time()))
+            else:
+                holiday_set.add(holiday)
+    
+    # 根据days的正负决定计算方向
+    if days > 0:
+        result = _add_positive_business_days(start_datetime, days, holiday_set)
+    else:
+        result = _add_negative_business_days(start_datetime, abs(days), holiday_set)
+    
+    # 返回与输入相同类型的日期
+    if isinstance(start_date, date) and not isinstance(start_date, datetime):
+        return result.date()
+    return result
+
+
+def _add_negative_business_days(start_date: datetime, 
+                               days: int, 
+                               holiday_set: Set[datetime]) -> datetime:
+    """
+    向前计算工作日（内部函数）
+    
+    参数:
+        start_date: 起始日期
+        days: 要向前计算的工作日天数
+        holiday_set: 节假日集合
+    
+    返回:
+        计算后的日期
+    """
+    current_date = start_date
+    days_added = 0
+    
+    while days_added < days:
+        # 向前移动一天
+        current_date -= timedelta(days=1)
+        
+        # 检查是否为工作日且不在节假日
+        if current_date.weekday() < 5 and current_date not in holiday_set:
+            days_added += 1
+    
+    return current_date
+
+
+def get_business_days_between(start_date: Union[datetime, date], 
+                             end_date: Union[datetime, date], 
+                             holidays: Optional[List[Union[datetime, date]]] = None) -> int:
+    """
+    计算两个日期之间的工作日天数
+    
+    参数:
+        start_date: 开始日期
+        end_date: 结束日期
+        holidays: 节假日列表，默认为None
+    
+    返回:
+        两个日期之间的工作日天数
+    
+    示例:
+        >>> from datetime import date
+        >>> get_business_days_between(date(2023, 12, 25), date(2023, 12, 31))
+        4
+    """
+    # 标准化日期
+    if isinstance(start_date, date) and not isinstance(start_date, datetime):
+        start = datetime.combine(start_date, datetime.min.time())
+    else:
+        start = start_date
+    
+    if isinstance(end_date, date) and not isinstance(end_date, datetime):
+        end = datetime.combine(end_date, datetime.min.time())
+    else:
+        end = end_date
+    
+    # 确保开始日期不晚于结束日期
+    if start > end:
+        start, end = end, start
+    
+    # 处理节假日
+    holiday_set = set()
+    if holidays:
+        for holiday in holidays:
+            if isinstance(holiday, date) and not isinstance(holiday, datetime):
+                holiday_set.add(datetime.combine(holiday, datetime.min.time()))
+            else:
+                holiday_set.add(holiday)
+    
+    # 计算工作日
+    business_days = 0
+    current_date = start
+    
+    while current_date < end:
+        if current_date.weekday() < 5 and current_date not in holiday_set:
+            business_days += 1
+        current_date += timedelta(days=1)
+    
+    return business_days
+
+
+def is_business_day(date_obj: Union[datetime, date], 
+                   holidays: Optional[List[Union[datetime, date]]] = None) -> bool:
+    """
+    判断给定日期是否为工作日
+    
+    参数:
+        date_obj: 要检查的日期
+        holidays: 节假日列表，默认为None
+    
+    返回:
+        如果是工作日返回True，否则返回False
+    
+    示例:
+        >>> from datetime import date
+        >>> is_business_day(date(2023, 12, 25))  # 圣诞节
+        False
+        >>> is_business_day(date(2023, 12, 26))  # 周二
+        True
+    """
+    # 标准化日期
+    if isinstance(date_obj, date) and not isinstance(date_obj, datetime):
+        check_date = datetime.combine(date_obj, datetime.min.time())
+    else:
+        check_date = date_obj
+    
+    # 检查是否为周末
+    if check_date.weekday() >= 5:
+        return False
+    
+    # 检查是否为节假日
+    if holidays:
+        for holiday in holidays:
+            holiday_date = holiday
+            if isinstance(holiday, date) and not isinstance(holiday, datetime):
+                holiday_date = datetime.combine(holiday, datetime.min.time())
+            
+            # 比较日期部分（忽略时间）
+            if check_date.date() == holiday_date.date():
+                return False
+    
+    return True
+
+
+# 使用示例
+if __name__ == "__main__":
+    from datetime import date, datetime
+    
+    # 示例节假日
+    example_holidays = [
+        date(2023, 12, 25),  # 圣诞节
+        date(2023, 12, 26),  # 节礼日
+    ]
+    
+    # 测试添加工作日
+    start_date = date(2023, 12, 22)  # 周五
+    result = add_business_days(start_date, 3, example_holidays)
+    print(f"从 {start_date} 添加3个工作日: {result}")
+    
+    # 测试计算工作日天数
+    days_count = get_business_days_between(
+        date(2023, 12, 22), 
+        date(2023, 12, 29), 
+        example_holidays
+    )
+    print(f"2023-12-22 到 2023-12-29 的工作日天数: {days_count}")
+    
+    # 测试判断工作日
+    test_dates = [date(2023, 12, 25), date(2023, 12, 26), date(2023, 12, 27)]
+    for test_date in test_dates:
+        is_business = is_business_day(test_date, example_holidays)
+        print(f"{test_date} 是工作日吗? {is_business}")
+```

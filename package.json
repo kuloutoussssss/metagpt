@@ -1,0 +1,54 @@
+{
+  "name": "metagpt",
+  "version": "1.0.0",
+  "description": "MetaGPT Project - AI-driven software development",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "cd backend && python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build": "npm run build:frontend",
+    "build:frontend": "cd frontend && npm run build",
+    "test": "python tests/run_tests.py --type all",
+    "test:unit": "python tests/run_tests.py --type unit",
+    "test:integration": "python tests/run_tests.py --type integration",
+    "test:e2e": "python tests/run_tests.py --type e2e",
+    "test:coverage": "python tests/run_tests.py --coverage",
+    "lint": "npm run lint:backend && npm run lint:frontend",
+    "lint:backend": "cd backend && pylint **/*.py --errors-only",
+    "lint:frontend": "cd frontend && npm run lint",
+    "format": "npm run format:backend && npm run format:frontend",
+    "format:backend": "cd backend && black . && isort .",
+    "format:frontend": "cd frontend && npm run format",
+    "typecheck": "cd frontend && npm run typecheck",
+    "docker:build": "docker-compose build",
+    "docker:up": "docker-compose up -d",
+    "docker:down": "docker-compose down",
+    "docker:logs": "docker-compose logs -f",
+    "clean": "npm run clean:backend && npm run clean:frontend",
+    "clean:backend": "cd backend && find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true",
+    "clean:frontend": "cd frontend && rm -rf node_modules dist .next",
+    "start": "start.bat",
+    "stop": "stop.bat"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-org/metagpt"
+  },
+  "keywords": [
+    "ai",
+    "agent",
+    "llm",
+    "software-development",
+    "fastapi",
+    "react"
+  ],
+  "author": "MetaGPT Team",
+  "license": "MIT",
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "python": ">=3.10.0"
+  }
+}

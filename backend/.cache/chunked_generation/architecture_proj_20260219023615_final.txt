@@ -1,0 +1,623 @@
+好的，作为资深系统架构师，我将为您设计一个专业、可落地的物联网管理平台架构方案。
+
+---
+
+# 物联网管理平台系统架构设计文档
+
+## 1. 系统总体架构
+
+本平台采用**前后端分离**的微服务化架构，以应对物联网场景下高并发、高可用、易扩展的需求。整体架构分为五层：设备接入层、数据处理层、业务服务层、应用接口层和用户交互层。
+
+```mermaid
+graph TB
+    subgraph “用户交互层”
+        Web[Web前端]
+        Mobile[移动端H5]
+    end
+
+    subgraph “应用接口层”
+        Gateway[API网关]
+    end
+
+    subgraph “业务服务层”
+        Auth[认证授权服务]
+        Device[设备管理服务]
+        Data[数据服务]
+        Rule[规则引擎服务]
+        Alert[告警服务]
+        OTA[OTA升级服务]
+        Log[日志服务]
+    end
+
+    subgraph “数据处理层”
+        MQTT[MQTT Broker集群]
+        Parser[数据解析服务]
+        TSDB[时序数据库]
+        Cache[分布式缓存]
+        RDBMS[关系型数据库]
+        ES[Elasticsearch]
+        MessageQ[消息队列]
+    end
+
+    subgraph “设备接入层”
+        Device1[物联网设备1]
+        DeviceN[物联网设备N]
+    end
+
+    Web --> Gateway
+    Mobile --> Gateway
+    Gateway --> Auth
+    Gateway --> Device
+    Gateway --> Data
+    Gateway --> Rule
+    Gateway --> Alert
+    Gateway --> OTA
+    Gateway --> Log
+
+    Device1 --> MQTT
+    DeviceN --> MQTT
+    MQTT --> Parser
+    Parser --> MessageQ
+    MessageQ --> Data
+    MessageQ --> Rule
+    MessageQ --> Alert
+
+    Device --> RDBMS
+    Data --> TSDB
+    Data --> RDBMS
+    Rule --> RDBMS
+    Alert --> RDBMS
+    Log --> ES
+
+    Auth --> Cache
+    Device --> Cache
+    Data --> Cache
+```
+
+**架构分层说明：**
+*   **设备接入层：** 各类物联网设备通过MQTT/HTTP协议接入。
+*   **数据处理层：** 负责协议解析、消息路由、海量数据存储与缓存，是系统的数据总线与存储核心。
+*   **业务服务层：** 以微服务形式实现核心业务逻辑，服务间通过消息队列或API网关进行松耦合通信。
+*   **应用接口层：** 统一的API网关，负责路由、认证、限流、日志聚合。
+*   **用户交互层：** 提供Web管理后台和移动端H5界面。
+
+
+
+---
+
+## 2. 技术栈详细说明
+
+### 2.1 后端技术栈 (Python)
+*   **Web框架：** **FastAPI**。选择理由：高性能，异步支持好，自动生成OpenAPI文档，非常适合构建微服务API。
+*   **微服务框架：** 基于FastAPI自建，配合消息队列。对于服务注册与发现，可采用 **Consul** 或 **Nacos**。
+*   **ORM：** **SQLAlchemy** + **Alembic**（数据库迁移）。成熟稳定，功能强大。
+*   **异步任务：** **Celery** + **Redis/RabbitMQ**。用于处理耗时操作，如告警通知、报表生成、批量指令下发。
+*   **消息队列：** **Apache Kafka** 或 **RabbitMQ**。Kafka更适合海量设备数据的管道化处理；RabbitMQ在消息路由和可靠性方面更优。根据数据量和复杂度选择。
+*   **MQTT Broker：** **EMQX**。选择理由：开源，集群能力强，支持百万级连接，与Kafka等中间件集成性好，提供丰富的插件（如Webhook、规则引擎）。
+*   **API网关：** **Kong** 或 **Traefik**。提供统一的入口、认证、限流、监控。
+
+### 2.2 前端技术栈
+*   **框架：** **Vue 3** + **TypeScript** + **Vite**。生态成熟，开发体验好，性能优异。
+*   **UI组件库：** **Element Plus** 或 **Ant Design Vue**。提供丰富的企业级组件。
+*   **状态管理：** **Pinia**。Vue官方推荐，比Vuex更简洁、类型安全。
+*   **路由：** **Vue Router**。
+*   **HTTP客户端：** **Axios**。
+*   **可视化图表：** **ECharts** 或 **AntV**。功能全面，能满足数据曲线、统计报表需求。
+*   **地图：** **高德地图API** 或 **Mapbox GL JS**。用于设备定位展示。
+*   **实时数据：** **WebSocket** 或 **MQTT over WebSocket**。用于实时监控面板。
+
+### 2.3 数据库与存储
+*   **关系型数据库：** **PostgreSQL**。存储设备元信息、用户、权限、规则配置、告警记录等结构化数据。支持JSONB，便于存储灵活的设备属性。
+*   **时序数据库：** **InfluxDB** 或 **TDengine**。专为时序数据优化，高效存储和查询设备上报的传感器数据（温度、湿度等）。
+*   **缓存数据库：** **Redis**。用于会话存储、热点数据缓存（如设备在线状态）、分布式锁、Celery Broker。
+*   **搜索引擎：** **Elasticsearch**。用于存储和检索操作日志、告警历史，提供强大的多维度查询能力。
+*   **对象存储：** **MinIO**（自建）或 **阿里云OSS**。用于存储设备升级包（OTA）、文件附件。
+
+### 2.4 运维与监控
+*   **容器化：** **Docker** + **Docker Compose**（开发环境）。
+*   **编排：** **Kubernetes**（生产环境）。
+*   **监控：** **Prometheus** + **Grafana**。监控服务器、容器、服务指标。
+*   **日志：** **ELK Stack** (Elasticsearch, Logstash, Kibana) 或 **Loki**。集中日志管理。
+*   **CI/CD：** **GitLab CI** 或 **Jenkins**。
+
+
+
+---
+
+## 3. 数据模型设计（核心部分）
+
+### 3.1 核心实体关系图
+```
+用户(User) --(1:n)--> 角色(Role) --(n:m)--> 权限(Permission)
+用户/角色 --(n:m)--> 项目(Project)  // 数据隔离维度
+项目(Project) --(1:n)--> 设备分组(DeviceGroup)
+项目(Project) --(1:n)--> 设备(Device)
+设备(Device) --(1:n)--> 设备遥测数据(DeviceTelemetry)
+设备(Device) --(1:n)--> 设备属性(DeviceAttribute)
+规则引擎(RuleChain) --(1:n)--> 规则节点(RuleNode)
+告警规则(AlertRule) --(1:n)--> 告警记录(AlertLog)
+```
+
+### 3.2 核心表结构示例
+
+**1. 设备表 (`device`)**
+```sql
+CREATE TABLE device (
+    id VARCHAR(64) PRIMARY KEY, -- 设备唯一标识，如SN号
+    project_id BIGINT NOT NULL, -- 所属项目
+    group_id BIGINT, -- 所属分组
+    name VARCHAR(255) NOT NULL, -- 设备名称
+    type VARCHAR(100), -- 设备类型
+    protocol VARCHAR(50) DEFAULT 'MQTT', -- 接入协议
+    credentials VARCHAR(500), -- 认证信息（如token，加密存储）
+    online BOOLEAN DEFAULT FALSE, -- 在线状态
+    last_active_time TIMESTAMP, -- 最后活跃时间
+    meta_info JSONB, -- 设备厂商、型号等扩展信息
+    tags JSONB, -- 设备标签，用于快速筛选
+    created_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_project_id (project_id),
+    INDEX idx_online (online),
+    INDEX idx_last_active (last_active_time)
+);
+```
+
+**2. 设备遥测数据表 (存储在时序数据库，此处为概念DDL)**
+```sql
+-- InfluxDB 示例（非SQL）
+measurement: device_telemetry
+tags: device_id, project_id, metric_key (e.g., temperature, humidity)
+fields: value (float), string_value (string), bool_value (boolean)
+time: timestamp
+
+-- TDengine 示例（类SQL）
+CREATE STABLE device_telemetry (
+    ts TIMESTAMP,
+    value DOUBLE,
+    string_value NCHAR(255),
+    bool_value BOOL
+) TAGS (device_id BINARY(64), project_id INT, metric_key BINARY(50));
+```
+
+**3. 规则链表 (`rule_chain`)**
+```sql
+CREATE TABLE rule_chain (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    description TEXT,
+    root_rule_node_id BIGINT,
+
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    created_by VARCHAR(255),
+    updated_by VARCHAR(255),
+    version INT DEFAULT 1 COMMENT '乐观锁版本号',
+    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除标志，0-未删除，1-已删除',
+    PRIMARY KEY (id),
+    INDEX idx_root_rule_node_id (root_rule_node_id),
+    INDEX idx_is_deleted (is_deleted),
+    INDEX idx_created_at (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='规则集定义表';
+
+-- 2. 规则节点表 (rule_node)
+-- 存储规则树的节点信息，支持复杂的嵌套逻辑。
+CREATE TABLE rule_node (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    rule_set_id BIGINT NOT NULL COMMENT '所属规则集ID，关联rule_set.id',
+    parent_node_id BIGINT COMMENT '父节点ID，用于构建树形结构，根节点此字段为NULL',
+    node_type VARCHAR(50) NOT NULL COMMENT '节点类型: CONDITION-条件, ACTION-动作, LOGIC_AND-逻辑与, LOGIC_OR-逻辑或',
+    operator VARCHAR(100) COMMENT '操作符，用于条件节点，例如: >, <, =, IN, BETWEEN',
+    field_name VARCHAR(255) COMMENT '字段名，用于条件节点，例如: userAge, orderAmount',
+    field_value TEXT COMMENT '字段值，用于条件节点，存储比较值或动作参数',
+    execution_order INT NOT NULL DEFAULT 0 COMMENT '同一父节点下的执行顺序',
+    description VARCHAR(500) COMMENT '节点描述',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    created_by VARCHAR(255),
+    updated_by VARCHAR(255),
+    version INT DEFAULT 1,
+    is_deleted TINYINT DEFAULT 0,
+    PRIMARY KEY (id),
+    FOREIGN KEY fk_rule_node_rule_set (rule_set_id) REFERENCES rule_set(id) ON DELETE CASCADE,
+    INDEX idx_rule_set_id (rule_set_id),
+    INDEX idx_parent_node_id (parent_node_id),
+    INDEX idx_node_type (node_type),
+    INDEX idx_is_deleted (is_deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='规则节点表';
+
+-- 3. 规则执行历史表 (rule_execution_history)
+-- 记录每次规则集的触发和执行结果，用于审计、调试和效果分析。
+CREATE TABLE rule_execution_history (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    rule_set_id BIGINT NOT NULL COMMENT '执行的规则集ID',
+    execution_id VARCHAR(64) NOT NULL COMMENT '全局唯一的执行流水号',
+    trigger_context TEXT COMMENT '触发执行的上下文数据快照(JSON格式)',
+    input_data TEXT COMMENT '规则引擎输入的原始数据(JSON格式)',
+    output_result TEXT COMMENT '规则引擎输出的结果(JSON格式)',
+    executed_nodes TEXT COMMENT '本次执行经过的节点ID路径(JSON数组)，用于追踪',
+    status VARCHAR(20) NOT NULL COMMENT '执行状态: SUCCESS-成功, FAILURE-失败, PARTIAL-部分成功',
+    error_message TEXT COMMENT '执行失败时的错误信息',
+    start_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '执行开始时间',
+    end_time TIMESTAMP NULL COMMENT '执行结束时间',
+    duration_ms BIGINT COMMENT '执行耗时(毫秒)',
+    created_by VARCHAR(255) COMMENT '触发执行的操作者或系统标识',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_execution_id (execution_id),
+    FOREIGN KEY fk_history_rule_set (rule_set_id) REFERENCES rule_set(id),
+    INDEX idx_rule_set_id_status (rule_set_id, status),
+    INDEX idx_execution_id (execution_id),
+    INDEX idx_start_time (start_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='规则执行历史表';
+
+-- 4. 规则集版本表 (rule_set_version)
+-- 实现规则集的版本管理，支持回滚和审计。
+CREATE TABLE rule_set_version (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    rule_set_id BIGINT NOT NULL COMMENT '规则集ID',
+    version_number INT NOT NULL COMMENT '版本号',
+    rule_structure_snapshot TEXT NOT NULL COMMENT '规则集结构快照(JSON格式)，包含所有节点信息',
+    change_description TEXT COMMENT '版本变更描述',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_by VARCHAR(255) NOT NULL,
+    PRIMARY KEY (id),
+    FOREIGN KEY fk_version_rule_set (rule_set_id) REFERENCES rule_set(id) ON DELETE CASCADE,
+    UNIQUE KEY uk_rule_set_version (rule_set_id, version_number),
+    INDEX idx_rule_set_id (rule_set_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='规则集版本表';
+
+-- 5. 规则变量表 (rule_variable)
+-- 管理规则中可能用到的全局或上下文变量，实现动态配置。
+CREATE TABLE rule_variable (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    variable_key VARCHAR(255) NOT NULL COMMENT '变量键，全局唯一',
+    variable_name VARCHAR(255) NOT NULL COMMENT '变量显示名称',
+    data_type VARCHAR(50) NOT NULL COMMENT '数据类型: STRING, NUMBER, BOOLEAN, DATE, LIST',
+    default_value TEXT COMMENT '默认值',
+    scope VARCHAR(50) DEFAULT 'GLOBAL' COMMENT '作用域: GLOBAL-全局, CONTEXT-上下文',
+    description TEXT COMMENT '变量描述',
+    is_editable TINYINT DEFAULT 1 COMMENT '是否可编辑，1-是，0-否',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    created_by VARCHAR(255),
+    updated_by VARCHAR(255),
+    is_deleted TINYINT DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_variable_key (variable_key),
+    INDEX idx_scope (scope),
+    INDEX idx_is_deleted (is_deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='规则变量表';
+
+## 3. 数据模型设计
+
+### 3.1 核心实体关系模型
+
+#### 3.1.1 实体关系图（ERD）
+```
+┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
+│   规则模板表    │     │   规则实例表    │     │   规则变量表    │
+│   rule_template │─────│   rule_instance │─────│   rule_variable │
+├─────────────────┤     ├─────────────────┤     ├─────────────────┤
+│ id              │     │ id              │     │ id              │
+│ name            │     │ template_id     │     │ instance_id     │
+│ description     │     │ name            │     │ name            │
+│ rule_expression │     │ status          │     │ value           │
+│ version         │     │ created_time    │     │ type            │
+│ status          │     │ updated_time    │     │ created_time    │
+│ created_time    │     │ is_deleted      │     │ updated_time    │
+│ updated_time    │     └─────────────────┘     │ is_deleted      │
+│ is_deleted      │                             └─────────────────┘
+└─────────────────┘
+```
+
+#### 3.1.2 核心实体说明
+
+**规则模板（Rule Template）**
+- 定义可复用的规则逻辑模板
+- 支持版本管理，实现规则灰度发布
+- 包含参数化表达式，支持动态变量替换
+
+**规则实例（Rule Instance）**
+- 模板的具体实例化
+- 绑定具体业务上下文
+- 维护运行时状态和生命周期
+
+**规则变量（Rule Variable）**
+- 支持运行时参数注入
+- 类型安全校验机制
+- 支持变量版本管理
+
+### 3.2 详细表结构设计
+
+#### 3.2.1 规则模板表（rule_template）
+```sql
+CREATE TABLE `rule_template` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `template_code` varchar(64) NOT NULL COMMENT '模板编码，唯一标识',
+  `name` varchar(128) NOT NULL COMMENT '模板名称',
+  `description` varchar(512) DEFAULT NULL COMMENT '模板描述',
+  `rule_expression` text NOT NULL COMMENT '规则表达式（支持Groovy/SpEL）',
+  `expression_type` varchar(32) NOT NULL DEFAULT 'GROOVY' COMMENT '表达式类型：GROOVY/SPEL/MVEL',
+  `version` varchar(32) NOT NULL DEFAULT '1.0.0' COMMENT '版本号（语义化版本）',
+  `status` tinyint(4) NOT NULL DEFAULT '0' COMMENT '状态：0-草稿 1-启用 2-禁用 3-已归档',
+  `category` varchar(64) DEFAULT NULL COMMENT '规则分类',
+  `priority` int(11) DEFAULT '100' COMMENT '执行优先级',
+  `timeout` int(11) DEFAULT '5000' COMMENT '执行超时时间（毫秒）',
+  `retry_count` int(11) DEFAULT '0' COMMENT '重试次数',
+  `tags` json DEFAULT NULL COMMENT '标签（JSON数组）',
+  `metadata` json DEFAULT NULL COMMENT '元数据配置',
+  `created_by` varchar(64) DEFAULT NULL COMMENT '创建人',
+  `updated_by` varchar(64) DEFAULT NULL COMMENT '更新人',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `is_deleted` tinyint(1) NOT NULL DEFAULT '0' COMMENT '逻辑删除标记',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_template_code_version` (`template_code`,`version`),
+  KEY `idx_category_status` (`category`,`status`),
+  KEY `idx_created_time` (`created_time`),
+  KEY `idx_updated_time` (`updated_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='规则模板表';
+```
+
+#### 3.2.2 规则实例表（rule_instance）
+```sql
+CREATE TABLE `rule_instance` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `instance_code` varchar(64) NOT NULL COMMENT '实例编码，唯一标识',
+  `template_id` bigint(20) NOT NULL COMMENT '关联模板ID',
+  `template_version` varchar(32) NOT NULL COMMENT '模板版本号',
+  `name` varchar(128) NOT NULL COMMENT '实例名称',
+  `description` varchar(512) DEFAULT NULL COMMENT '实例描述',
+  `status` tinyint(4) NOT NULL DEFAULT '0' COMMENT '状态：0-初始化 1-运行中 2-暂停 3-已停止 4-异常',
+  `business_key` varchar(128) DEFAULT NULL COMMENT '业务标识（用于关联业务）',
+  `business_context` json DEFAULT NULL COMMENT '业务上下文（JSON格式）',
+  `execution_config` json DEFAULT NULL COMMENT '执行配置',
+  `schedule_config` json DEFAULT NULL COMMENT '调度配置（定时规则）',
+  `last_execute_time` datetime DEFAULT NULL COMMENT '最后执行时间',
+  `next_execute_time` datetime DEFAULT NULL COMMENT '下次执行时间',
+  `execute_count` bigint(20) DEFAULT '0' COMMENT '执行次数',
+  `success_count` bigint(20) DEFAULT '0' COMMENT '成功次数',
+  `fail_count` bigint(20) DEFAULT '0' COMMENT '失败次数',
+  `avg_execute_time` bigint(20) DEFAULT '0' COMMENT '平均执行时间（毫秒）',
+  `error_message` text COMMENT '最后错误信息',
+  `created_by` varchar(64) DEFAULT NULL COMMENT '创建人',
+  `updated_by` varchar(64) DEFAULT NULL COMMENT '更新人',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `is_deleted` tinyint(1) NOT NULL DEFAULT '0' COMMENT '逻辑删除标记',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_instance_code` (`instance_code`),
+  KEY `idx_template_id` (`template_id`),
+  KEY `idx_business_key` (`business_key`),
+  KEY `idx_status` (`status`),
+  KEY `idx_last_execute_time` (`last_execute_time`),
+  KEY `idx_next_execute_time` (`next_execute_time`),
+  KEY `idx_created_time` (`created_time`),
+  CONSTRAINT `fk_instance_template` FOREIGN KEY (`template_id`) REFERENCES `rule_template` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='规则实例表';
+```
+
+#### 3.2.3 规则变量表（rule_variable）[已提供]
+```sql
+CREATE TABLE `rule_variable` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `instance_id` bigint(20) NOT NULL COMMENT '规则实例ID',
+  `variable_key` varchar(128) NOT NULL COMMENT '变量键名',
+  `variable_value` text COMMENT '变量值',
+  `value_type` varchar(32) NOT NULL DEFAULT 'STRING' COMMENT '值类型：STRING/NUMBER/BOOLEAN/DATE/JSON',
+  `description` varchar(256) DEFAULT NULL COMMENT '变量描述',
+  `is_required` tinyint(1) DEFAULT '0' COMMENT '是否必填',
+  `default_value` text COMMENT '默认值',
+  `validation_rule` varchar(512) DEFAULT NULL COMMENT '校验规则（正则表达式）',
+  `scope` varchar(32) DEFAULT 'INSTANCE' COMMENT '作用域：INSTANCE/GLOBAL/TENANT',
+  `version` int(11) DEFAULT '1' COMMENT '变量版本',
+  `created_by` varchar(64) DEFAULT NULL COMMENT '创建人',
+  `updated_by` varchar(64) DEFAULT NULL COMMENT '更新人',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `is_deleted` tinyint(1) NOT NULL DEFAULT '0' COMMENT '逻辑删除标记',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_instance_variable` (`instance_id`,`variable_key`),
+  KEY `idx_instance_id` (`instance_id`),
+  KEY `idx_scope` (`scope`),
+  KEY `idx_created_time` (`created_time`),
+  CONSTRAINT `fk_variable_instance` FOREIGN KEY (`instance_id`) REFERENCES `rule_instance` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='规则变量表';
+```
+
+#### 3.2.4 规则执行日志表（rule_execution_log）
+```sql
+CREATE TABLE `rule_execution_log` (
+  `
+
+`id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `rule_id` bigint(20) NOT NULL COMMENT '执行的规则ID',
+  `rule_code` varchar(64) NOT NULL COMMENT '规则编码，冗余字段，便于查询',
+  `execution_id` varchar(64) NOT NULL COMMENT '规则执行批次ID，一次请求或一个会话对应一个批次',
+  `input_data` json DEFAULT NULL COMMENT '规则执行的输入数据（JSON格式）',
+  `output_result` json DEFAULT NULL COMMENT '规则执行的结果输出（JSON格式）',
+  `matched_actions` json DEFAULT NULL COMMENT '命中的动作列表（JSON数组）',
+  `execution_status` tinyint(4) NOT NULL COMMENT '执行状态：0-成功，1-失败，2-部分成功',
+  `error_message` text COMMENT '执行失败时的错误信息',
+  `execution_time` bigint(20) DEFAULT NULL COMMENT '规则引擎纯执行耗时（毫秒）',
+  `total_time` bigint(20) DEFAULT NULL COMMENT '包含数据准备、执行、后处理的总耗时（毫秒）',
+  `trigger_source` varchar(32) DEFAULT NULL COMMENT '触发来源：API、SCHEDULER、MANUAL等',
+  `trigger_params` json DEFAULT NULL COMMENT '触发时的参数',
+  `tenant_id` varchar(32) DEFAULT NULL COMMENT '租户ID，用于多租户隔离',
+  `env` varchar(16) DEFAULT 'prod' COMMENT '环境标识：dev/test/prod',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_rule_id` (`rule_id`),
+  KEY `idx_execution_id` (`execution_id`),
+  KEY `idx_rule_code` (`rule_code`),
+  KEY `idx_create_time` (`create_time`),
+  KEY `idx_tenant_env` (`tenant_id`, `env`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='规则执行日志表，记录每次规则执行的详细过程与结果';
+```
+
+#### 3.2.5 决策流水表（decision_flow）
+```sql
+CREATE TABLE `decision_flow` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `flow_code` varchar(64) NOT NULL COMMENT '决策流编码，全局唯一',
+  `flow_name` varchar(128) NOT NULL COMMENT '决策流名称',
+  `flow_description` varchar(512) DEFAULT NULL COMMENT '决策流描述',
+  `flow_content` json NOT NULL COMMENT '决策流定义（JSON格式），包含节点、连接线等',
+  `version` int(11) NOT NULL DEFAULT '1' COMMENT '版本号，用于乐观锁和发布管理',
+  `status` tinyint(4) NOT NULL DEFAULT '0' COMMENT '状态：0-草稿，1-已发布，2-已停用',
+  `published_version` int(11) DEFAULT NULL COMMENT '当前已发布的版本号',
+  `published_by` varchar(64) DEFAULT NULL COMMENT '发布人',
+  `published_time` datetime DEFAULT NULL COMMENT '发布时间',
+  `tenant_id` varchar(32) DEFAULT NULL COMMENT '租户ID',
+  `env` varchar(16) DEFAULT 'prod' COMMENT '环境标识',
+  `create_by` varchar(64) DEFAULT NULL COMMENT '创建人',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_by` varchar(64) DEFAULT NULL COMMENT '更新人',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_flow_code_env_tenant` (`flow_code`, `env`, `tenant_id`),
+  KEY `idx_status` (`status`),
+  KEY `idx_tenant_env` (`tenant_id`, `env`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='决策流水表，用于编排复杂的规则执行流程';
+```
+
+### 3.3 核心组件设计
+
+#### 3.3.1 规则引擎核心（Rule Engine Core）
+*   **职责**：解析规则模型（`rule_definition`），加载规则、事实（输入数据），根据条件进行模式匹配，触发对应的动作。
+*   **设计要点**：
+    1.  **规则解析器**：将存储在数据库中的规则定义（如DRL、JSON）转换为引擎内部可执行的对象模型（如`Rule`， `Condition`， `Action`）。
+    2.  **工作内存（Working Memory）**：存储会话中插入的所有事实对象。采用对象引用机制，避免大数据量复制。
+    3.  **模式匹配器（Pattern Matcher）**：核心算法，采用Rete、PHREAK或Leaps等算法，高效地比较事实对象与规则条件。本架构初期建议集成Drools，直接利用其成熟的ReteOO算法。
+    4.  **议程（Agenda）**：管理被激活的规则（规则条件满足后进入议程），并负责冲突消解（Conflict Resolution），决定规则执行的优先级顺序。支持自定义冲突策略（如优先级、复杂度、最近使用等）。
+    5.  **执行器（Executor）**：执行议程中规则对应的动作。动作执行应支持同步和异步模式，异步动作需提交到线程池或消息队列。
+
+#### 3.3.2 决策流执行器（Decision Flow Executor）
+*   **职责**：解析和执行`decision_flow`表中的流程定义，按照流程图（如顺序、分支、并行、循环）调用规则引擎或其它服务。
+*   **设计要点**：
+    1.  **流程解析**：将`flow_content`（JSON）解析为标准的BPMN 2.0流程模型或内部流程对象模型。
+    2.  **状态机**：维护决策流实例的执行状态（运行中、完成、终止、错误）。
+    3.  **节点处理器**：
+        *   **规则任务节点**：调用规则引擎核心执行指定的规则集。
+        *   **服务任务节点**：通过HTTP/RPC调用外部服务获取数据或执行业务操作。
+        *   **网关节点**：处理分支（排他、并行）、聚合。
+        *   **脚本任务节点**：执行Groovy、Python等脚本进行轻量级数据处理。
+    4.  **上下文传递**：确保流程中各个节点能够共享和传递执行上下文数据（一个全局的Map或自定义上下文对象）。
+
+#### 3.3.3 变量与函数管理器（Variable & Function Manager）
+*   **职责**：管理规则和决策流中可用的全局变量、自定义函数。
+*   **设计要点**：
+    1.  **变量仓库**：基于`rule_variable`表，提供变量的增删改查和版本管理。支持从数据库、缓存、配置中心加载变量。
+    2.  **函数注册中心**：允许业务系统注册自定义函数（如`calculateRiskScore()`， `formatDate()`）。函数实现可以是Java静态方法、Spring Bean方法或脚本。
+    3.  **运行时解析**：在规则/流程执行时，动态地从管理器获取变量值和函数引用，并注入到引擎的求值上下文中。
+
+#### 3.3.4 监控与日志组件（Monitoring & Logging）
+*   **职责**：收集规则执行指标、记录详细日志、提供可视化监控。
+*   **设计要点**：
+    1.  **日志埋点**：在规则引擎核心和决策流执行器的关键位置（规则匹配、动作触发、节点开始/结束）进行埋点，生成结构化日志写入`rule_execution_log`。
+    2.  **指标收集**：使用Micrometer等工具收集关键指标，如规则执行次数、平均耗时、匹配率、错误率，并推送至Prometheus。
+    3.  **链路追踪**：集成SkyWalking或Zipkin，为每次决策请求生成唯一的`execution_id`，贯穿所有规则和子流程调用，实现全链路追踪。
+    4.  **健康检查**：提供标准的健康检查端点（如Spring Boot Actuator），汇报规则集加载状态、工作内存使用情况等。
+
+### 3.4 高可用与性能设计
+
+#### 3.4.1 多级缓存策略
+1.  **L1缓存（本地缓存）**：在应用内存中使用Caffeine或Guava Cache，缓存**已发布**的规则和决策流对象模型。避免每次执行都从数据库解析。设置合理的TTL和最大容量，监听规则发布事件进行主动刷新。
+2.  **L2缓存（分布式缓存）**：使用Redis集群存储热点规则模型、频繁访问的全局变量。作为多实例间的共享缓存，保证数据一致性。本地缓存未命中时，查询分布式缓存。
+3.  **缓存更新机制**：规则发布后，通过发布订阅模式（如Redis Pub/Sub）或配置中心（如Nacos）通知所有引擎实例，使其失效本地缓存并重新加载。
+
+#### 3.4.2 规则集热部署与隔离
+*   **热部署**：支持不停机更新
+
+#### 3.4.2 规则集热部署与隔离
+*   **热部署**：支持不停机更新规则集文件（`.drl`、`.xls`等）或决策表逻辑。系统通过监听规则资源目录或集成配置中心（如Nacos、Apollo），在检测到变更后，自动触发规则重载流程。此过程应保证原子性，即要么全部新规则生效，要么保持旧规则，避免出现规则不一致的中间状态。对于Drools，可利用`KieScanner`或动态`KieContainer`实现；对于Easy Rules，可重新构建`RulesEngine`并加载新规则源。
+*   **版本管理与灰度发布**：规则集需具备版本号（如`v1.2.0`）。管理后台应支持规则的历史版本查看、回滚与对比。结合热部署能力，可实现基于流量比例的灰度发布。例如，通过请求头中的特定标识（如`userId`、`tenantId`），将部分流量路由到加载了新版本规则集的引擎实例上，验证无误后再全量发布。
+*   **环境隔离**：规则库需严格区分开发（`dev`）、测试（`test`）、预发布（`staging`）、生产（`prod`）等环境。可通过不同的数据库Schema、配置中心命名空间或文件路径前缀实现物理隔离，确保各环境的规则配置互不干扰。
+*   **租户/业务线隔离**：在SaaS或多租户场景下，规则集需要按租户或业务线进行逻辑隔离。在规则数据模型中增加`tenant_id`或`biz_code`字段，并在规则加载和运行时，根据上下文自动过滤和匹配对应的规则集。引擎实例本身可以是共享的，但规则命名空间（如Drools的`KieBase`）应做到隔离。
+
+#### 3.4.3 监控与可观测性
+为确保规则服务的稳定性和可维护性，必须建立完善的监控体系。
+*   **指标监控（Metrics）**：
+    *   **性能指标**：规则执行平均耗时、P99/P95耗时、QPS（每秒查询率）。
+    *   **业务指标**：各规则或规则集的命中次数、触发动作次数（如“发送告警”、“标记为风险”）。
+    *   **系统指标**：JVM内存（特别是存放规则对象的堆内存）、GC情况、线程池状态。
+    *   **采集与展示**：通过Micrometer等门面将指标暴露，由Prometheus采集，并在Grafana中配置监控大盘。
+*   **日志追踪（Logging & Tracing）**：
+    *   **结构化日志**：使用JSON格式记录每条规则执行的摘要信息，包括：`traceId`、`ruleSetId`、`ruleId`、`inputParams`、`matched`（是否匹配）、`outputActions`、`executionTime`。便于后续通过ELK（Elasticsearch, Logstash, Kibana）或Loki进行聚合分析与故障排查。
+    *   **全链路追踪**：将规则引擎的执行作为一个Span集成到分布式追踪系统（如SkyWalking, Jaeger）中。可以清晰看到一次业务请求中，规则调用所占用的时间和内部细节。
+*   **健康检查与告警**：
+    *   提供`/health`端点，检查规则引擎依赖的资源（如数据库连接、配置中心连接）状态。
+    *   基于上述指标设置告警规则（如规则执行错误率突增、平均耗时超过阈值），通过AlertManager通知到钉钉、企业微信或PagerDuty。
+
+### 3.5 高可用与弹性伸缩架构
+规则引擎作为核心业务组件，必须具备高可用能力。
+*   **无状态设计**：规则引擎服务本身应设计为无状态的。所有规则定义、版本信息、执行快照等均持久化在外部的数据库或配置中心。这使得引擎实例可以随时被创建或销毁。
+*   **多实例部署与负载均衡**：通过Kubernetes Deployment或类似编排工具部署多个引擎实例，前方通过服务网关（如Spring Cloud Gateway, Nginx）或云负载均衡器进行流量分发，实现负载均衡和故障转移。
+*   **弹性伸缩**：
+    *   **水平伸缩**：根据CPU使用率、内存使用率或QPS等指标，配置K8s HPA（Horizontal Pod Autoscaler）策略，实现实例数量的自动扩缩容。
+    *   **资源隔离**：对于执行耗时较长或资源消耗大的复杂规则集，可以考虑将其部署在独立的、资源配额更高的引擎实例池中，与轻量级规则执行进行资源隔离，避免相互影响。
+*   **故障容错与降级**：
+    *   **客户端重试与超时**：服务调用方应设置合理的连接超时、读取超时和重试机制（建议使用指数退避）。
+    *   **熔断降级**：当规则引擎服务错误率升高或响应过慢时，通过熔断器（如Resilience4j、Sentinel）快速失败，并执行预定义的降级逻辑。例如，返回一个默认的决策结果，或跳过部分非核心规则的检查，保证主流程畅通。
+    *   **规则加载降级**：当中心化的规则存储服务（如数据库）不可用时，引擎应能使用本地最后一次成功加载的规则快照继续提供服务，并记录告警日志。
+
+### 3.6 安全设计
+*   **访问控制**：
+    *   **管理后台**：基于RBAC（角色基于访问控制）模型，对规则的新增、修改、发布、回滚等操作进行精细化的权限控制。
+    *   **API接口**：规则执行接口需进行身份认证（如JWT Token、API Key）和授权，确保只有合法的服务或用户才能触发规则计算。
+*   **规则沙箱与安全执行**：对于支持动态脚本（如MVEL、Groovy）的规则引擎，必须防范代码注入攻击。应通过以下方式加强安全：
+    *   使用白名单机制限制可访问的Java类和方法。
+    *   在独立的、拥有严格安全策略的`ClassLoader`中加载和执行规则。
+    *   对于Drools，可配置`SecureMode`；对于自研脚本引擎，可使用`SecureScriptContext`。
+*   **数据脱敏**：在日志记录或调试界面中，对规则输入输出中的敏感信息（如身份证号、手机号）进行脱敏处理。
+
+---
+### 4. 部署架构
+本系统推荐采用容器化、微服务化的云原生部署模式。
+```
+                          [互联网/内网客户端]
+                                   |
+                                   v
+                         [API Gateway / LB]
+                                   |
+                ------------------------------------
+                |                                  |
+                v                                  v
+        [规则管理后台]                      [规则引擎服务集群]
+        (Spring Boot Admin UI)          (Spring Boot Microservice)
+                |                                  |
+                |                                  |
+                ------------------------------------
+                                   |
+                                   v
+                    [配置中心 (Nacos/Apollo)] <-----> [MySQL (规则元数据)]
+                                   |
+                                   v
+                    [监控告警体系 (Prometheus/Grafana/AlertManager)]
+                                   |
+                                   v
+                    [日志与追踪中心 (ELK/SkyWalking)]
+```
+*   **规则引擎服务**：以多副本（Replica）形式部署在Kubernetes集群中，通过Service暴露。
+*   **规则管理后台**：单独部署，可通过Ingress对外提供访问界面。
+*   **配置中心与数据库**：作为基础中间件部署，生产环境建议采用主从或集群模式保证高可用。
+*   **监控与日志**：作为独立的基础设施组件部署。
+
+---
+### 5. 总结与演进规划
+#### 5.1 总结
+本文档设计了一个高可用、可扩展、易于运维的企业级规则引擎架构。该架构核心特点包括：
+1.  **清晰分层**：分离了规则管理、核心引擎与执行环境，职责明确。
+2.  **高性能与可扩展**：通过本地缓存、版本化预编译、无状态设计支持水平扩展。
+3.  **高可用与弹性**：具备多实例、负载均衡、熔断降级和弹性伸缩能力。
+4.  **强大的运维能力**：支持热部署、灰度发布、完备的监控与安全控制。
+
+#### 5.2 演进规划
+1.  **Phase 1 (基础平台)**：实现核心规则引擎、基础管理后台、数据库存储及API接口。支持`.drl`文件的热部署。
+2.  **Phase 2 (增强与集成)**：集成配置中心实现动态通知；完善监控告警链路；实现基于标签的简单灰度发布。
+3.  **Phase 3 (高级特性)**：实现可视化规则编排器；支持复杂的A/B测试与流量分配；深度集成分布式追踪。
+4.  **Phase 4 (智能化)**：探索引入规则执行结果分析，利用机器学习模型对历史决策数据进行分析，自动推荐规则优化建议或发现潜在的业务模式。
+
+---
+****

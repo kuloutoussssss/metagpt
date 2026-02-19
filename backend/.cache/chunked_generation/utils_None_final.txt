@@ -1,0 +1,1071 @@
+```python
+"""
+通用工具函数模块
+包含常用的工具函数和类
+"""
+
+import uuid
+import secrets
+import string
+from datetime import datetime
+from typing import Any, Dict, List, Optional, TypeVar, Generic
+from dataclasses import dataclass, asdict
+
+try:
+    import bcrypt
+    BCRYPT_AVAILABLE = True
+except ImportError:
+    BCRYPT_AVAILABLE = False
+    print("警告: bcrypt 未安装，密码哈希功能将不可用。请使用 pip install bcrypt 安装。")
+
+
+# 类型变量用于泛型
+T = TypeVar('T')
+
+
+def generate_token(length: int = 32) -> str:
+    """
+    生成安全的随机 Token
+    
+    Args:
+        length: Token 长度，默认为 32
+        
+    Returns:
+        随机生成的 Token 字符串
+        
+    Raises:
+        ValueError: 如果长度小于 1
+        
+    Example:
+        >>> token = generate_token(32)
+        >>> len(token) == 32
+        True
+    """
+    if length < 1:
+        raise ValueError("Token 长度必须大于 0")
+    
+    # 使用 secrets 模块生成加密安全的随机字符串
+    alphabet = string.ascii_letters + string.digits
+    token = ''.join(secrets.choice(alphabet) for _ in range(length))
+    return token
+
+
+def hash_password(password: str) -> str:
+    """
+    使用 bcrypt 对密码进行哈希处理
+    
+    Args:
+        password: 明文密码
+        
+    Returns:
+        哈希后的密码字符串
+        
+    Raises:
+        RuntimeError: 如果 bcrypt 未安装
+        
+    Example:
+        >>> hashed = hash_password("my_password")
+        >>> len(hashed) > 0
+        True
+    """
+    if not BCRYPT_AVAILABLE:
+        raise RuntimeError("bcrypt 未安装，无法使用密码哈希功能")
+    
+    if not password:
+        raise ValueError("密码不能为空")
+    
+    # 将密码编码为字节，使用 bcrypt 进行哈希
+    password_bytes = password.encode('utf-8')
+    salt = bcrypt.gensalt()
+    hashed_bytes = bcrypt.hashpw(password_bytes, salt)
+    
+    # 将字节解码为字符串返回
+    return hashed_bytes.decode('utf-8')
+
+
+def verify_password(password: str, hashed_password: str) -> bool:
+    """
+    验证密码是否与哈希值匹配
+    
+    Args:
+        password: 待验证的明文密码
+        hashed_password: 存储的哈希密码
+        
+    Returns:
+        如果密码匹配返回 True，否则返回 False
+        
+    Raises:
+        RuntimeError: 如果 bcrypt 未安装
+        
+    Example:
+        >>> hashed = hash_password("my_password")
+        >>> verify_password("my_password", hashed)
+        True
+        >>> verify_password("wrong_password", hashed)
+        False
+    """
+    if not BCRYPT_AVAILABLE:
+        raise RuntimeError("bcrypt 未安装，无法使用密码验证功能")
+    
+    if not password or not hashed_password:
+        return False
+    
+    try:
+        password_bytes = password.encode('utf-8')
+        hashed_bytes = hashed_password.encode('utf-8')
+        return bcrypt.checkpw(password_bytes, hashed_bytes)
+    except (ValueError, TypeError):
+        # 处理无效的哈希格式
+        return False
+
+
+def format_datetime(dt: datetime, fmt: str = "%Y-%m-%d %H:%M:%S") -> str:
+    """
+    格式化日期时间对象为字符串
+    
+    Args:
+        dt: 日期时间对象
+        fmt: 格式化字符串，默认为 "%Y-%m-%d %H:%M:%S"
+        
+    Returns:
+        格式化后的日期时间字符串
+        
+    Example:
+        >>> from datetime import datetime
+        >>> dt = datetime(2023, 12, 25, 10, 30, 45)
+        >>> format_datetime(dt)
+        '2023-12-25 10:30:45'
+        >>> format_datetime(dt, "%Y/%m/%d")
+        '2023/12/25'
+    """
+    if not isinstance(dt, datetime):
+        raise TypeError("输入必须是 datetime 对象")
+    
+    return dt.strftime(fmt)
+
+
+def generate_id(prefix: str = "", length: int = 8) -> str:
+    """
+    生成唯一 ID
+    
+    Args:
+        prefix: ID 前缀，默认为空
+        length: 随机部分长度，默认为 8
+        
+    Returns:
+        唯一 ID 字符串
+        
+    Example:
+        >>> id1 = generate_id("user")
+        >>> id1.startswith("user_")
+        True
+        >>> id2 = generate_id()
+        >>> len(id2) == 8
+        True
+    """
+    # 生成 UUID 并取前 length 个字符
+    uuid_str = str(uuid.uuid4()).replace('-', '')
+    random_part = uuid_str[:length]
+    
+    if prefix:
+        return f"{prefix}_{random_part}"
+    return random_part
+
+
+@dataclass
+class PaginatedResponse(Generic[T]):
+    """
+    分页响应数据类
+    
+    Attributes:
+        items: 当前页的数据项列表
+        total: 总数据项数
+        page: 当前页码（从1开始）
+        per_page: 每页数据项数
+        total_pages: 总页数
+        has_next: 是否有下一页
+        has_prev: 是否有上一页
+    """
+    items: List[T]
+    total: int
+    page: int
+    per_page: int
+    
+    @property
+    def total_pages(self) -> int:
+        """计算总页数"""
+        if self.total == 0 or self.per_page == 0:
+            return 0
+        return (self.total + self.per_page - 1) // self.per_page
+    
+    @property
+    def has_next(self) -> bool:
+        """检查是否有下一页"""
+        return self.page < self.total_pages
+    
+    @property
+    def has_prev(self) -> bool:
+        """检查是否有上一页"""
+        return self.page > 1
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """
+        将分页响应转换为字典
+        
+        Returns:
+            包含分页信息的字典
+        """
+        return {
+            "items": self.items,
+            "total": self.total,
+            "page": self.page,
+            "per_page": self.per_page,
+            "total_pages": self.total_pages,
+            "has_next": self.has_next,
+            "has_prev": self.has_prev
+        }
+    
+    @classmethod
+    def create(
+        cls,
+        items: List[T],
+        total: int,
+        page: int,
+        per_page: int
+    ) -> 'PaginatedResponse[T]':
+        """
+        创建分页响应对象
+        
+        Args:
+            items: 当前页的数据项列表
+            total: 总数据项数
+            page: 当前页码
+            per_page: 每页数据项数
+            
+        Returns:
+            分页响应对象
+            
+        Raises:
+            ValueError: 如果页码或每页数量无效
+        """
+        if page < 1:
+            raise ValueError("页码必须大于等于 1")
+        if per_page < 1:
+            raise ValueError("每页数量必须大于等于 1")
+        
+        return cls(
+            items=items,
+            total=total,
+            page=page,
+            per_page=per_page
+        )
+
+
+# 实用函数：分页查询辅助函数
+def paginate_query(
+    query: List[T],
+    page: int = 1,
+    per_page: int = 20
+) -> PaginatedResponse[T]:
+    """
+    对列表进行分页处理
+    
+    Args:
+        query: 要分页的数据列表
+        page: 页码，默认为 1
+        per_page: 每页数量，默认为 20
+        
+    Returns:
+        分页响应对象
+    """
+    if not query:
+        return PaginatedResponse.create(
+            items=[],
+            total=0,
+            page=page,
+            per_page=per_page
+        )
+    
+    total = len(query)
+    start = (page - 1) * per_page
+    end = start + per_page
+    
+    # 确保索引在有效范围内
+    start = max(0, min(start, total))
+    end = max(start, min(end, total))
+    
+    items = query[start:end]
+    
+    return PaginatedResponse.create(
+        items=items,
+        total=total,
+        page=page,
+        per_page=per_page
+    )
+
+
+# 安全相关的辅助函数
+def is_strong_password(password: str, min_length: int = 8) -> bool:
+    """
+    检查密码强度
+    
+    Args:
+        password: 要检查的密码
+        min_length: 最小长度要求，默认为 8
+        
+    Returns:
+        如果密码足够强返回 True，否则返回 False
+    """
+    if len(password) < min_length:
+        return False
+    
+    # 检查是否包含至少一个大写字母
+    if not any(c.isupper() for c in password):
+        return False
+    
+    # 检查是否包含至少一个小写字母
+    if not any(c.islower() for c in password):
+        return False
+
+# 检查是否包含至少一个大写字母
+    if not any(c.isupper() for c in password):
+        return False
+
+    # 检查是否包含至少一个数字
+    if not any(c.isdigit() for c in password):
+        return False
+
+    # 检查是否包含至少一个特殊字符
+    special_characters = set('!@#$%^&*()_+-=[]{}|;:,.<>?')
+    if not any(c in special_characters for c in password):
+        return False
+
+    # 检查是否包含常见弱密码
+    weak_passwords = {'password', '123456', 'qwerty', 'admin', 'letmein'}
+    if password.lower() in weak_passwords:
+        return False
+
+    # 检查是否包含重复字符模式（如"aaa"）
+    for i in range(len(password) - 2):
+        if password[i] == password[i+1] == password[i+2]:
+            return False
+
+    # 检查是否包含连续字符模式（如"abc"或"321"）
+    for i in range(len(password) - 2):
+        if (ord(password[i+1]) == ord(password[i]) + 1 and 
+            ord(password[i+2]) == ord(password[i]) + 2):
+            return False
+        if (ord(password[i+1]) == ord(password[i]) - 1 and 
+            ord(password[i+2]) == ord(password[i]) - 2):
+            return False
+
+    # 所有检查通过
+    return True
+
+```python
+def validate_password(password: str) -> bool:
+    """
+    验证密码是否符合安全策略
+    
+    策略要求：
+    1. 长度至少8位
+    2. 包含至少一个大写字母
+    3. 包含至少一个小写字母
+    4. 包含至少一个数字
+    5. 包含至少一个特殊字符 (!@#$%^&*)
+    6. 不能包含连续三个递增或递减的字符
+    7. 不能包含连续三个相同的字符
+    
+    Args:
+        password: 待验证的密码字符串
+        
+    Returns:
+        bool: 密码是否有效
+        
+    Examples:
+        >>> validate_password("Abc123!@")
+        True
+        >>> validate_password("abc123")
+        False
+    """
+    # 1. 长度检查
+    if len(password) < 8:
+        return False
+    
+    # 2-5. 字符类型检查
+    has_upper = has_lower = has_digit = has_special = False
+    special_chars = set("!@#$%^&*")
+    
+    for char in password:
+        if char.isupper():
+            has_upper = True
+        elif char.islower():
+            has_lower = True
+        elif char.isdigit():
+            has_digit = True
+        elif char in special_chars:
+            has_special = True
+    
+    if not all([has_upper, has_lower, has_digit, has_special]):
+        return False
+    
+    # 6. 检查连续三个递增或递减的字符
+    for i in range(len(password) - 2):
+        ord1, ord2, ord3 = map(ord, password[i:i+3])
+        if (ord2 == ord1 + 1 and ord3 == ord2 + 1) or \
+           (ord2 == ord1 - 1 and ord3 == ord2 - 1):
+            return False
+    
+    # 7. 检查连续三个相同的字符
+    for i in range(len(password) - 2):
+        if password[i] == password[i+1] == password[i+2]:
+            return False
+    
+    # 8. 检查连续三个字符形成等差数列（如ace, bdf等）
+    for i in range(len(password) - 2):
+        ord1, ord2, ord3 = map(ord, password[i:i+3])
+        if (ord3 - ord2 == ord2 - ord1) and abs(ord2 - ord1) == 2:
+            return False
+    
+    # 所有检查通过
+    return True
+
+
+def generate_password_report(password: str) -> dict:
+    """
+    生成密码安全性详细报告
+    
+    Args:
+        password: 待分析的密码字符串
+        
+    Returns:
+        dict: 包含各项检查结果的报告
+        
+    Examples:
+        >>> report = generate_password_report("Test123!")
+        >>> report["is_valid"]
+        True
+    """
+    report = {
+        "password": password,
+        "length": len(password),
+        "is_valid": False,
+        "checks": {
+            "min_length": False,
+            "has_uppercase": False,
+            "has_lowercase": False,
+            "has_digit": False,
+            "has_special": False,
+            "no_sequential": True,
+            "no_repeating": True,
+            "no_arithmetic": True
+        },
+        "suggestions": []
+    }
+    
+    # 执行各项检查
+    report["checks"]["min_length"] = len(password) >= 8
+    
+    special_chars = set("!@#$%^&*")
+    for char in password:
+        if char.isupper():
+            report["checks"]["has_uppercase"] = True
+        elif char.islower():
+            report["checks"]["has_lowercase"] = True
+        elif char.isdigit():
+            report["checks"]["has_digit"] = True
+        elif char in special_chars:
+            report["checks"]["has_special"] = True
+    
+    # 检查序列模式
+    for i in range(len(password) - 2):
+        ord1, ord2, ord3 = map(ord, password[i:i+3])
+        
+        # 连续递增/递减
+        if (ord2 == ord1 + 1 and ord3 == ord2 + 1) or \
+           (ord2 == ord1 - 1 and ord3 == ord2 - 1):
+            report["checks"]["no_sequential"] = False
+            report["suggestions"].append(
+                f"位置 {i}-{i+2} 发现连续字符: {password[i:i+3]}"
+            )
+        
+        # 重复字符
+        if password[i] == password[i+1] == password[i+2]:
+            report["checks"]["no_repeating"] = False
+            report["suggestions"].append(
+                f"位置 {i}-{i+2} 发现重复字符: {password[i:i+3]}"
+            )
+        
+        # 等差数列字符
+        if (ord3 - ord2 == ord2 - ord1) and abs(ord2 - ord1) == 2:
+            report["checks"]["no_arithmetic"] = False
+            report["suggestions"].append(
+                f"位置 {i}-{i+2} 发现等差数列字符: {password[i:i+3]}"
+            )
+    
+    # 确定总体有效性
+    all_checks = list(report["checks"].values())
+    report["is_valid"] = all(all_checks)
+    
+    # 如果没有问题，添加正面反馈
+    if report["is_valid"]:
+        report["suggestions"].append("密码符合所有安全要求")
+    
+    return report
+
+
+def password_strength_score(password: str) -> float:
+    """
+    计算密码强度分数（0-100）
+    
+    Args:
+        password: 待评分的密码字符串
+        
+    Returns:
+        float: 密码强度分数
+        
+    Examples:
+        >>> password_strength_score("StrongP@ss123")
+        92.5
+    """
+    score = 0
+    
+    # 基础长度分数（最多30分）
+    length = len(password)
+    if length >= 8:
+        score += min(30, length * 2)
+    
+    # 字符种类分数（最多40分）
+    char_types = 0
+    checks = [
+        any(c.isupper() for c in password),
+        any(c.islower() for c in password),
+        any(c.isdigit() for c in password),
+        any(c in "!@#$%^&*" for c in password)
+    ]
+    char_types = sum(checks)
+    score += char_types * 10
+    
+    # 熵值分数（最多30分）
+    import math
+    char_set_size = 0
+    if any(c.islower() for c in password):
+        char_set_size += 26
+    if any(c.isupper() for c in password):
+        char_set_size += 26
+    if any(c.isdigit() for c in password):
+        char_set_size += 10
+    if any(c in "!@#$%^&*" for c in password):
+        char_set_size += 8
+    
+    if char_set_size > 0:
+        entropy = length * math.log2(char_set_size)
+        score += min(30, entropy / 4)
+    
+    # 惩罚项：模式扣分
+    penalty = 0
+    
+    # 检查常见模式
+    for i in range(len(password) - 2):
+        # 连续字符
+        ord1, ord2, ord3 = map(ord, password[i:i+3])
+        if (ord2 == ord1 + 1 and ord3 == ord2 + 1) or \
+           (ord2 == ord1 - 1 and ord3 == ord2 - 1):
+            penalty += 5
+        
+        # 重复字符
+        if password[i] == password[i+1] == password[i+2]:
+            penalty += 8
+        
+        # 等差数列
+        if (ord3 - ord2 == ord2 - ord1) and abs(ord2 - ord1) == 2:
+            penalty += 3
+    
+    # 检查键盘序列
+    keyboard_patterns = ["qwerty", "asdfgh", "zxcvbn", "123456"]
+    for pattern in keyboard_patterns:
+        if pattern in password.lower():
+            penalty += 10
+    
+    final_score = max(0, min(100, score - penalty))
+    return round(final_score, 1)
+
+
+# 使用示例
+if __name__ == "__main__":
+    test_passwords = [
+        "Abc123!@",
+        "Password123",
+        "qwerty123!",
+        "StrongP@ssw0rd",
+        "AAAbbb123!",
+        "Test123!@#"
+    ]
+    
+    print("密码验证测试:")
+    print("-" * 50)
+    
+    for pwd in test_passwords:
+        is_valid = validate_password(pwd)
+        score = password_strength_score(pwd)
+        print(f"密码: {pwd}")
+        print(f"  有效: {is_valid}")
+        print(f"  强度: {score}/100")
+        
+        if not is_valid:
+            report = generate_password_report(pwd)
+            print(f"  问题: {report['suggestions'][:2]
+
+```python
+            print(f"  问题: {report['suggestions'][:2]}")
+            print(f"  强度: {report['strength']}/10")
+            print(f"  熵值: {report['entropy']:.2f} bits")
+            print(f"  破解时间: {report['crack_time']}")
+            print("-" * 50)
+        
+        print(f"\n✅ 密码检查完成，共检查 {len(passwords)} 个密码")
+        print(f"🔴 高风险: {len([p for p in reports if p['strength'] < 4])}")
+        print(f"🟡 中等风险: {len([p for p in reports if 4 <= p['strength'] < 7])}")
+        print(f"🟢 低风险: {len([p for p in reports if p['strength'] >= 7])}")
+        
+        return reports
+    
+    except Exception as e:
+        print(f"❌ 密码检查失败: {str(e)}")
+        return []
+
+
+def generate_password_report(password: str) -> dict:
+    """
+    生成密码的详细安全报告
+    
+    Args:
+        password (str): 待检查的密码
+        
+    Returns:
+        dict: 包含密码强度、熵值、破解时间和改进建议的报告
+        
+    Example:
+        >>> report = generate_password_report("MyP@ssw0rd!")
+        >>> print(report['strength'])
+        8
+    """
+    if not password:
+        return {
+            'strength': 0,
+            'entropy': 0,
+            'crack_time': '立即',
+            'suggestions': ['密码不能为空']
+        }
+    
+    # 初始化报告
+    report = {
+        'strength': 0,
+        'entropy': calculate_entropy(password),
+        'crack_time': estimate_crack_time(password),
+        'suggestions': []
+    }
+    
+    # 检查密码长度
+    if len(password) < 8:
+        report['suggestions'].append('密码长度至少8个字符')
+    elif len(password) >= 12:
+        report['strength'] += 2
+    else:
+        report['strength'] += 1
+    
+    # 检查字符种类
+    checks = {
+        'lower': any(c.islower() for c in password),
+        'upper': any(c.isupper() for c in password),
+        'digit': any(c.isdigit() for c in password),
+        'special': any(not c.isalnum() for c in password)
+    }
+    
+    type_count = sum(checks.values())
+    if type_count >= 4:
+        report['strength'] += 3
+    elif type_count == 3:
+        report['strength'] += 2
+    elif type_count == 2:
+        report['strength'] += 1
+    else:
+        report['suggestions'].append('使用多种字符类型（大小写字母、数字、特殊符号）')
+    
+    # 检查常见模式
+    if check_common_patterns(password):
+        report['strength'] -= 2
+        report['suggestions'].append('避免使用常见密码模式（如"123456"、"password"等）')
+    
+    # 检查重复字符
+    if has_repeated_chars(password, 3):
+        report['strength'] -= 1
+        report['suggestions'].append('避免连续重复字符')
+    
+    # 检查个人信息（简化版）
+    common_words = ['admin', 'password', 'qwerty', 'welcome', 'login']
+    if any(word in password.lower() for word in common_words):
+        report['strength'] -= 2
+        report['suggestions'].append('避免使用常见词汇')
+    
+    # 确保强度在0-10之间
+    report['strength'] = max(0, min(10, report['strength']))
+    
+    # 如果没有问题，添加正面反馈
+    if not report['suggestions']:
+        report['suggestions'].append('密码安全性良好')
+    
+    return report
+
+
+def calculate_entropy(password: str) -> float:
+    """
+    计算密码的熵值（信息熵）
+    
+    Args:
+        password (str): 待计算的密码
+        
+    Returns:
+        float: 密码的熵值（单位：bits）
+        
+    Example:
+        >>> calculate_entropy("abc123")
+        35.0
+    """
+    if not password:
+        return 0.0
+    
+    # 确定字符集大小
+    char_pool = 0
+    if any(c.islower() for c in password):
+        char_pool += 26
+    if any(c.isupper() for c in password):
+        char_pool += 26
+    if any(c.isdigit() for c in password):
+        char_pool += 10
+    if any(not c.isalnum() for c in password):
+        char_pool += 32  # 常见特殊字符
+    
+    # 计算熵值：log2(字符集大小^长度)
+    if char_pool > 0:
+        return len(password) * math.log2(char_pool)
+    return 0.0
+
+
+def estimate_crack_time(password: str) -> str:
+    """
+    估算密码被暴力破解所需的时间
+    
+    Args:
+        password (str): 待估算的密码
+        
+    Returns:
+        str: 破解时间描述
+        
+    Example:
+        >>> estimate_crack_time("StrongP@ssw0rd!")
+        '数百年'
+    """
+    entropy = calculate_entropy(password)
+    
+    # 假设攻击者每秒尝试10^9次（现代GPU）
+    attempts_per_second = 1e9
+    total_attempts = 2 ** entropy
+    
+    seconds = total_attempts / attempts_per_second
+    
+    # 转换为易读的时间单位
+    if seconds < 1:
+        return '立即'
+    elif seconds < 60:
+        return f'{seconds:.0f}秒'
+    elif seconds < 3600:
+        return f'{seconds/60:.0f}分钟'
+    elif seconds < 86400:
+        return f'{seconds/3600:.0f}小时'
+    elif seconds < 31536000:  # 一年
+        return f'{seconds/86400:.0f}天'
+    elif seconds < 3153600000:  # 百年
+        return f'{seconds/31536000:.0f}年'
+    else:
+        return '数百年'
+
+
+def check_common_patterns(password: str) -> bool:
+    """
+    检查密码是否包含常见模式
+    
+    Args:
+        password (str): 待检查的密码
+        
+    Returns:
+        bool: 如果包含常见模式返回True，否则返回False
+        
+    Example:
+        >>> check_common_patterns("123456")
+        True
+    """
+    common_patterns = [
+        '123456', 'password', '12345678', 'qwerty', '123456789',
+        '12345', '1234', '111111', '1234567', 'dragon',
+        '123123', 'baseball', 'abc123', 'football', 'monkey',
+        'letmein', 'shadow', 'master', '666666', 'qwertyuiop'
+    ]
+    
+    password_lower = password.lower()
+    return any(pattern in password_lower for pattern in common_patterns)
+
+
+def has_repeated_chars(password: str, max_repeat: int = 3) -> bool:
+    """
+    检查密码中是否有过多重复字符
+    
+    Args:
+        password (str): 待检查的密码
+        max_repeat (int): 允许的最大连续重复次数
+        
+    Returns:
+        bool: 如果重复次数超过限制返回True，否则返回False
+        
+    Example:
+        >>> has_repeated_chars("aaabbc", 2)
+        True
+    """
+    if len(password) < max_repeat + 1:
+        return False
+    
+    count = 1
+    for i in range(1, len(password)):
+        if password[i] == password[i-1]:
+            count += 1
+            if count > max_repeat:
+                return True
+        else:
+            count = 1
+    
+    return False
+
+
+# 使用示例
+if __name__ == "__main__":
+    # 测试密码列表
+    test_passwords = [
+        "123456",
+        "password",
+        "P@ssw0rd",
+        "MyV3ryS3cureP@ssw0rd!2024",
+        "abc",
+        "qwertyuiop",
+        "Admin123!",
+        "aA1!bB2@cC3#"
+    ]
+    
+    # 批量检查密码
+    reports = batch_check_passwords(test_passwords)
+    
+    # 保存报告到文件
+    if reports:
+        with open('password_security_report.json', 'w', encoding='utf-8') as f:
+            import json
+            json.dump(reports, f, ensure_ascii=False, indent=2)
+        print("\n📄 详细报告已保存到: password_security_report.json")
+```
+
+```python
+    except Exception as e:
+        print(f"\n❌ 保存报告时发生错误: {e}")
+        return False
+    
+    return True
+
+
+def generate_summary_report(analysis_results, output_file="password_summary.md"):
+    """
+    生成密码安全分析的Markdown格式摘要报告
+    
+    Args:
+        analysis_results: 密码分析结果字典
+        output_file: 输出文件名
+    
+    Returns:
+        bool: 报告生成是否成功
+    """
+    try:
+        with open(output_file, 'w', encoding='utf-8') as f:
+            # 报告标题
+            f.write("# 密码安全分析摘要报告\n\n")
+            f.write(f"**生成时间**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+            
+            # 基本信息
+            f.write("## 📊 基本信息\n")
+            f.write(f"- **分析密码总数**: {analysis_results.get('total_passwords', 0)}\n")
+            f.write(f"- **唯一密码数**: {analysis_results.get('unique_passwords', 0)}\n")
+            f.write(f"- **重复密码数**: {analysis_results.get('duplicate_passwords', 0)}\n\n")
+            
+            # 安全等级分布
+            f.write("## 🔒 安全等级分布\n")
+            security_stats = analysis_results.get('security_stats', {})
+            for level, count in security_stats.items():
+                percentage = (count / analysis_results['total_passwords'] * 100) if analysis_results['total_passwords'] > 0 else 0
+                f.write(f"- **{level}**: {count} 个 ({percentage:.1f}%)\n")
+            f.write("\n")
+            
+            # 常见问题
+            f.write("## ⚠️ 常见安全问题\n")
+            common_issues = analysis_results.get('common_issues', {})
+            for issue, count in common_issues.items():
+                f.write(f"- {issue}: {count} 个密码\n")
+            f.write("\n")
+            
+            # 密码长度分析
+            f.write("## 📏 密码长度分析\n")
+            length_stats = analysis_results.get('length_stats', {})
+            f.write(f"- **平均长度**: {length_stats.get('average_length', 0):.1f} 字符\n")
+            f.write(f"- **最短密码**: {length_stats.get('min_length', 0)} 字符\n")
+            f.write(f"- **最长密码**: {length_stats.get('max_length', 0)} 字符\n\n")
+            
+            # 字符类型使用情况
+            f.write("## 🔤 字符类型使用情况\n")
+            char_type_stats = analysis_results.get('char_type_stats', {})
+            for char_type, stats in char_type_stats.items():
+                f.write(f"- **{char_type}**: {stats.get('count', 0)} 个密码使用 ({stats.get('percentage', 0):.1f}%)\n")
+            f.write("\n")
+            
+            # 建议
+            f.write("## 💡 安全建议\n")
+            f.write("1. **使用长密码**: 建议密码长度至少12个字符\n")
+            f.write("2. **混合字符类型**: 结合大小写字母、数字和特殊符号\n")
+            f.write("3. **避免常见模式**: 不要使用连续字符、重复字符或常见单词\n")
+            f.write("4. **定期更换密码**: 重要账户建议每3-6个月更换一次\n")
+            f.write("5. **使用密码管理器**: 生成和存储强密码\n")
+            
+        print(f"\n📋 摘要报告已保存到: {output_file}")
+        return True
+        
+    except Exception as e:
+        print(f"\n❌ 生成摘要报告时发生错误: {e}")
+        return False
+
+
+def export_to_csv(analysis_results, output_file="password_analysis.csv"):
+    """
+    将分析结果导出为CSV格式
+    
+    Args:
+        analysis_results: 密码分析结果字典
+        output_file: 输出文件名
+    
+    Returns:
+        bool: 导出是否成功
+    """
+    try:
+        passwords_data = analysis_results.get('passwords_data', [])
+        if not passwords_data:
+            print("❌ 没有可导出的数据")
+            return False
+        
+        with open(output_file, 'w', newline='', encoding='utf-8') as csvfile:
+            fieldnames = ['password', 'length', 'security_level', 'has_uppercase', 
+                         'has_lowercase', 'has_digits', 'has_special', 'is_common', 
+                         'entropy', 'common_patterns']
+            
+            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+            writer.writeheader()
+            
+            for data in passwords_data:
+                # 准备CSV行数据
+                row = {
+                    'password': data.get('password', ''),
+                    'length': data.get('length', 0),
+                    'security_level': data.get('security_level', 'Unknown'),
+                    'has_uppercase': data.get('has_uppercase', False),
+                    'has_lowercase': data.get('has_lowercase', False),
+                    'has_digits': data.get('has_digits', False),
+                    'has_special': data.get('has_special', False),
+                    'is_common': data.get('is_common', False),
+                    'entropy': data.get('entropy', 0.0),
+                    'common_patterns': ';'.join(data.get('common_patterns', []))
+                }
+                writer.writerow(row)
+        
+        print(f"\n📊 数据已导出到CSV文件: {output_file}")
+        return True
+        
+    except Exception as e:
+        print(f"\n❌ 导出CSV时发生错误: {e}")
+        return False
+
+
+def visualize_password_analysis(analysis_results):
+    """
+    可视化密码分析结果
+    
+    Args:
+        analysis_results: 密码分析结果字典
+    
+    Returns:
+        bool: 可视化是否成功
+    """
+    try:
+        # 检查是否安装了matplotlib
+        try:
+            import matplotlib.pyplot as plt
+            import numpy as np
+        except ImportError:
+            print("❌ 需要安装matplotlib进行可视化: pip install matplotlib")
+            return False
+        
+        # 创建图形
+        fig, axes = plt.subplots(2, 2, figsize=(12, 10))
+        fig.suptitle('密码安全分析可视化报告', fontsize=16, fontweight='bold')
+        
+        # 1. 安全等级饼图
+        ax1 = axes[0, 0]
+        security_stats = analysis_results.get('security_stats', {})
+        labels = list(security_stats.keys())
+        sizes = list(security_stats.values())
+        colors = ['#FF6B6B', '#FFD166', '#06D6A0', '#118AB2']
+        
+        ax1.pie(sizes, labels=labels, colors=colors, autopct='%1.1f%%', startangle=90)
+        ax1.set_title('密码安全等级分布', fontweight='bold')
+        ax1.axis('equal')
+        
+        # 2. 密码长度分布直方图
+        ax2 = axes[0, 1]
+        passwords_data = analysis_results.get('passwords_data', [])
+        lengths = [data.get('length', 0) for data in passwords_data]
+        
+        if lengths:
+            ax2.hist(lengths, bins=range(min(lengths), max(lengths) + 2), 
+                    alpha=0.7, color='#118AB2', edgecolor='black')
+            ax2.set_xlabel('密码长度')
+            ax2.set_ylabel('密码数量')
+            ax2.set_title('密码长度分布', fontweight='bold')
+            ax2.grid(True, alpha=0.3)
+        
+        # 3. 字符类型使用情况柱状图
+        ax3 = axes[1, 0]
+        char_type_stats = analysis_results.get('char_type_stats', {})
+        char_types = list(char_type_stats.keys())
+        percentages = [stats.get('percentage', 0) for stats in char_type_stats.values()]
+        
+        bars = ax3.bar(char_types, percentages, color=['#FF6B6B', '#FFD166', '#06D6A0', '#118AB2'])
+        ax3.set_xlabel('字符类型')
+        ax3.set_ylabel('使用百分比 (%)')
+        ax3.set_title('字符类型使用情况', fontweight='bold')
+        ax3.grid(True, alpha=0.3, axis='y')
+        
+        # 添加数值标签
+        for bar, percentage in zip(bars, percentages):
+            height = bar.get_height()
+            ax3.text(bar.get_x() + bar.get_width()/2., height + 1,
+                    f'{percentage:.1f}%', ha='center', va='bottom')
+        
+        # 4. 常见问题柱状图
+        ax4 = axes[1, 1]
+        common_issues = analysis_results.get('common_issues', {})
+        issues = list(common_issues.keys())
+        issue_counts = list(common_issues.values())
+        
+        if issues:
+            bars = ax

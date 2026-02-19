@@ -1,0 +1,540 @@
+# 项目管理系统 RESTful API 文档
+
+## 1. API 基础信息
+
+### Base URL
+```
+https://api.project-management.com/v1
+```
+
+所有 API 请求均以此为基础路径。
+
+### 认证方式
+本 API 使用基于 JWT (JSON Web Token) 的 Bearer Token 认证机制。
+
+- **请求头**：需要在 `Authorization` 头部携带有效的访问令牌。
+  ```
+  Authorization: Bearer <your_access_token>
+  ```
+- **令牌类型**：
+  - **访问令牌 (Access Token)**：用于访问受保护的 API 资源，有效期较短（例如 15 分钟）。
+  - **刷新令牌 (Refresh Token)**：用于获取新的访问令牌，有效期较长（例如 7 天），需安全存储。
+
+### 响应格式
+所有 API 响应均采用 **JSON** 格式，并遵循统一结构：
+
+**成功响应 (HTTP 2xx):**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    // 实际返回的数据
+  },
+  "meta": {
+    // 分页等元信息（如适用）
+  }
+}
+```
+
+**错误响应 (HTTP 4xx/5xx):**
+```json
+{
+  "code": 40001,
+  "message": "Invalid request parameters.",
+  "details": {
+    // 可选的错误详情，如字段级验证错误
+  }
+}
+```
+
+---
+
+## 2. 认证接口
+
+### 2.1 用户注册
+注册一个新用户。
+
+- **URL**: `/auth/register`
+- **方法**: `POST`
+- **认证**: 不需要
+- **请求体**:
+```json
+{
+  "username": "johndoe",
+  "email": "john@example.com",
+  "password": "SecurePass123!"
+}
+```
+- **成功响应 (201 Created)**:
+```json
+{
+  "code": 201,
+  "message": "User registered successfully.",
+  "data": {
+    "id": 123,
+    "username": "johndoe",
+    "email": "john@example.com",
+    "created_at": "2023-10-27T08:30:00Z"
+  }
+}
+```
+
+### 2.2 用户登录
+用户登录以获取访问令牌和刷新令牌。
+
+- **URL**: `/auth/login`
+- **方法**: `POST`
+- **认证**: 不需要
+- **请求体**:
+```json
+{
+  "email": "john@example.com",
+  "password": "SecurePass123!"
+}
+```
+- **成功响应 (200 OK)**:
+```json
+{
+  "code": 200,
+  "message": "Login successful.",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 900,
+    "user": {
+      "id": 123,
+      "username": "johndoe",
+      "email": "john@example.com"
+    }
+  }
+}
+```
+
+### 2.3 刷新访问令牌
+使用刷新令牌获取新的访问令牌。
+
+- **URL**: `/auth/refresh`
+- **方法**: `POST`
+- **认证**: 需要有效的刷新令牌（通过 `Authorization: Bearer <refresh_token>` 传递）
+- **成功响应 (200 OK)**:
+```json
+{
+  "code": 200,
+  "message": "Token refreshed successfully.",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 900
+  }
+}
+```
+
+---
+
+## 3. 用户管理接口
+
+### 3.1 获取用户列表
+
+### 3.1 获取用户列表
+
+**接口说明**：此接口用于分页查询系统内的用户列表。支持通过多种条件进行筛选，并返回用户的基本信息。
+
+**请求方式**：`GET`
+
+**请求路径**：`/api/v1/users`
+
+**请求头**：
+- `Authorization`: `Bearer {access_token}` (必需，从认证接口获取)
+
+**查询参数 (Query Parameters)**：
+
+| 参数名 | 类型 | 必需 | 默认值 | 描述 |
+| :--- | :--- | :--- | :--- | :--- |
+| `page` | integer | 否 | 1 | 页码，从1开始计数。 |
+| `pageSize` | integer | 否 | 20 | 每页记录数，范围 1-100。 |
+| `username` | string | 否 | - | 用户名模糊匹配。 |
+| `email` | string | 否 | - | 邮箱精确匹配。 |
+| `status` | string | 否 | - | 用户状态。可选值：`active` (激活), `inactive` (未激活), `suspended` (停用)。 |
+| `role` | string | 否 | - | 用户角色。可选值：`admin`, `editor`, `viewer`。 |
+| `sortBy` | string | 否 | `createdAt` | 排序字段。可选值：`username`, `email`, `createdAt`, `lastLoginAt`。 |
+| `sortOrder` | string | 否 | `desc` | 排序顺序。可选值：`asc` (升序), `desc` (降序)。 |
+
+**请求示例**：
+```bash
+curl -X GET "https://api.example.com/api/v1/users?page=1&pageSize=10&status=active&role=editor&sortBy=createdAt&sortOrder=desc" \
+  -H "Authorization: Bearer your_access_token_here"
+```
+
+**成功响应 (HTTP 200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "items": [
+      {
+        "id": "usr_abc123def456",
+        "username": "johndoe",
+        "email": "john.doe@example.com",
+        "avatar": "https://example.com/avatars/johndoe.jpg",
+        "role": "editor",
+        "status": "active",
+        "lastLoginAt": "2023-10-26T08:30:00Z",
+        "createdAt": "2023-01-15T10:00:00Z",
+        "updatedAt": "2023-10-25T14:20:00Z"
+      },
+      // ... 更多用户对象
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 10,
+      "totalItems": 150,
+      "totalPages": 15
+    }
+  },
+  "timestamp": "2023-10-27T03:15:00Z"
+}
+```
+
+**响应字段说明**：
+- `data.items[]`: 用户对象数组。
+    - `id`: 用户唯一标识符。
+    - `username`: 用户名。
+    - `email`: 邮箱地址。
+    - `avatar`: 用户头像URL。
+    - `role`: 用户角色。
+    - `status`: 用户状态。
+    - `lastLoginAt`: 最后登录时间 (ISO 8601格式)。
+    - `createdAt`: 账户创建时间。
+    - `updatedAt`: 账户信息最后更新时间。
+- `data.pagination`: 分页信息对象。
+    - `page`: 当前页码。
+    - `pageSize`: 当前每页记录数。
+    - `totalItems`: 符合筛选条件的总记录数。
+    - `totalPages`: 总页数。
+
+**错误响应**：
+- `HTTP 401 Unauthorized`: 访问令牌无效、过期或未提供。
+- `HTTP 403 Forbidden`: 当前用户权限不足（例如，非管理员角色尝试访问）。
+- `HTTP 429 Too Many Requests`: 请求频率超限。
+
+**注意事项**：
+1.  只有具有 `admin` 角色的用户才能访问此接口。
+2.  出于隐私和安全考虑，响应中**不包含**用户的密码哈希、手机号等敏感信息。
+3.  当 `page` 参数值大于 `totalPages` 时，`items` 数组将为空。
+
+---
+
+### 3.2 获取单个用户详情
+
+**接口说明**：根据用户ID获取指定用户的详细信息。
+
+**请求方式**：`GET`
+
+**请求路径**：`/api/v1/users/{userId}`
+
+**路径参数 (Path Parameters)**：
+| 参数名 | 类型 | 必需 | 描述 |
+| :--- | :--- | :--- | :--- |
+| `userId` | string | 是 | 用户的唯一标识符 (`id`)。 |
+
+**请求头**：
+- `Authorization`: `Bearer {access_token}` (必需)
+
+**请求示例**：
+```bash
+curl -X GET "https://api.example.com/api/v1/users/usr_abc123def456" \
+  -H "Authorization: Bearer your_access_token_here"
+```
+
+**成功响应 (HTTP 200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "id": "usr_abc123def456",
+    "username": "johndoe",
+    "email": "john.doe@example.com",
+    "avatar": "https://example.com/avatars/johndoe.jpg",
+    "role": "editor",
+    "status": "active",
+    "profile": {
+      "displayName": "John Doe",
+      "bio": "Senior editor with a focus on technology.",
+      "department": "Content Team"
+    },
+    "lastLoginAt": "2023-10-26T08:30:00Z",
+    "createdAt": "2023-01-15T10:00:00Z",
+    "updatedAt": "2023-10-25T14:20:00Z"
+  },
+  "timestamp": "2023-10-27T03:20:00Z"
+}
+```
+
+**响应字段说明**：
+在 `3.1` 节基础字段上，增加了 `profile` 对象，包含用户的扩展资料信息。
+
+**错误响应**：
+- `HTTP 401 Unauthorized`: 认证失败。
+- `HTTP 403 Forbidden`: 权限不足。普通用户只能查看自己的详情，管理员可查看所有用户。
+- `HTTP 404 Not Found`: 指定的 `userId` 不存在。
+
+---
+
+### 3.3 创建新用户
+
+**接口说明**：在系统中创建一个新的用户账户。通常由管理员执行。
+
+**请求方式**：`POST`
+
+**请求路径**：`/api/v1/users`
+
+**请求头**：
+- `Authorization`: `Bearer {access_token}` (必需)
+- `Content-Type`: `application/json` (必需)
+
+**请求体 (Request Body)**：
+```json
+{
+  "username": "janedoe",
+  "email": "jane.doe@example.com",
+  "password": "SecurePass123!",
+  "role": "editor",
+  "profile": {
+    "displayName": "Jane Doe",
+    "bio": "New team member."
+  }
+}
+```
+
+**请求体字段说明**：
+| 字段名 | 类型 | 必需 | 约束 | 描述 |
+| :--- | :--- | :--- | :--- | :--- |
+| `username` | string | 是 | 长度 3-50，仅允许字母、数字、下划线和连字符。 | 用户名，必须唯一。 |
+| `email` | string | 是 | 有效的邮箱格式。 | 用户邮箱，必须唯一。 |
+| `password` | string | 是 | 长度 8-100，必须包含大小写字母和数字。 | 登录密码。 |
+| `role` | string | 否 | 可选值：`admin`, `editor`, `viewer`。默认为 `viewer`。 | 用户角色。 |
+| `profile` | object | 否 | - | 用户资料对象。 |
+| `profile.displayName` | string | 否 | 长度 1-100。 | 显示名称。 |
+| `profile.bio` | string | 否 | 长度 0-500。 | 个人简介。 |
+
+**成功响应 (HTTP 201 Created)**：
+```json
+{
+  "code": 201,
+  "message": "User created successfully.",
+  "data": {
+    "id": "usr_newlygeneratedid",
+    "username": "janedoe",
+    "email": "jane.doe@example.com",
+    "role": "editor",
+    "status": "inactive",
+    "createdAt": "2023-10-27T03:25:00Z"
+  },
+  "timestamp": "2023-10-27T03:25:00Z"
+}
+```
+*注意：新创建的用户状态通常为 `inactive`，直到通过邮箱验证等方式激活。响应中不返回密码。*
+
+**错误响应
+
+### 错误响应
+
+当请求失败时，系统会返回一个包含错误信息的 JSON 对象。所有错误响应都遵循统一的格式。
+
+**HTTP 状态码：** `400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `409 Conflict`, `422 Unprocessable Entity`, `500 Internal Server Error` 等。
+
+**响应体格式：**
+```json
+{
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "A human-readable description of the error.",
+    "details": {
+      // 可选字段，提供更具体的错误信息，例如验证失败的字段
+      "field": "additional info"
+    },
+    "request_id": "req_1234567890abcdef" // 用于追踪请求的唯一标识
+  }
+}
+```
+
+**常见错误码示例：**
+
+| HTTP 状态码 | 错误码 (code) | 描述 (message) |
+| :--- | :--- | :--- |
+| `400` | `INVALID_REQUEST` | 请求参数格式错误或缺失必要字段。 |
+| `400` | `VALIDATION_ERROR` | 请求体数据验证失败。通常伴随 `details` 字段说明具体错误。 |
+| `401` | `UNAUTHENTICATED` | 缺少、无效或过期的身份验证令牌。 |
+| `403` | `PERMISSION_DENIED` | 当前用户无权执行此操作。 |
+| `404` | `USER_NOT_FOUND` | 指定的用户资源不存在。 |
+| `409` | `USER_ALREADY_EXISTS` | 尝试创建的用户已存在（例如邮箱已被注册）。 |
+| `422` | `UNPROCESSABLE_ENTITY` | 请求格式正确，但因业务逻辑无法处理（如状态冲突）。 |
+| `500` | `INTERNAL_ERROR` | 服务器内部错误。 |
+
+---
+
+## 2. 获取用户信息 (GET /users/{id})
+
+根据用户ID获取指定用户的公开信息。
+
+**请求**
+
+*   **URL:** `GET /users/{id}`
+*   **路径参数:**
+    *   `id` (string, 必需): 用户的唯一标识符（UUID）。
+*   **Headers:**
+    *   `Authorization: Bearer <access_token>` (可选，但获取私有信息时需要)
+
+**成功响应**
+
+*   **HTTP 状态码:** `200 OK`
+*   **响应体 (JSON):**
+    ```json
+    {
+      "user": {
+        "id": "550e8400-e29b-41d4-a716-446655440000",
+        "username": "johndoe",
+        "email": "john.doe@example.com",
+        "full_name": "John Doe",
+        "avatar_url": "https://example.com/avatars/john.jpg",
+        "bio": "Software engineer and open source enthusiast.",
+        "status": "active",
+        "created_at": "2023-10-26T10:30:00Z",
+        "updated_at": "2023-10-27T03:25:00Z"
+      }
+    }
+    ```
+    *注意：对于未认证的请求或非本人/非管理员查询，`email` 字段可能被隐藏或返回空值。*
+
+**错误响应**
+
+| HTTP 状态码 | 错误码 (code) | 描述 (message) |
+| :--- | :--- | :--- |
+| `401` | `UNAUTHENTICATED` | 需要认证的请求未提供有效令牌。 |
+| `403` | `PERMISSION_DENIED` | 当前用户无权查看目标用户信息。 |
+| `404` | `USER_NOT_FOUND` | 指定的用户ID不存在。 |
+
+---
+
+## 3. 更新用户信息 (PATCH /users/{id})
+
+更新指定用户的部分信息。此端点遵循 **PATCH** 语义，仅更新请求体中提供的字段。
+
+**请求**
+
+*   **URL:** `PATCH /users/{id}`
+*   **路径参数:**
+    *   `id` (string, 必需): 要更新的用户的唯一标识符（UUID）。通常只能更新自己的信息。
+*   **Headers:**
+    *   `Authorization: Bearer <access_token>` (必需)
+    *   `Content-Type: application/json` (必需)
+*   **请求体 (JSON):**
+    ```json
+    {
+      "user": {
+        "full_name": "Johnathan Doe Updated", // 可选
+        "avatar_url": "https://new-url.com/avatar.jpg", // 可选
+        "bio": "Updated bio information." // 可选
+      }
+    }
+    ```
+    *注意：`username` 和 `email` 的更新通常有独立的安全流程（如验证邮件），可能不在此端点直接支持，或需要额外验证。*
+
+**成功响应**
+
+*   **HTTP 状态码:** `200 OK`
+*   **响应体 (JSON):** 返回更新后的完整用户对象，格式与 **获取用户信息** 的成功响应相同。
+
+**错误响应**
+
+| HTTP 状态码 | 错误码 (code) | 描述 (message) |
+| :--- | :--- | :--- |
+| `400` | `VALIDATION_ERROR` | 更新数据格式错误（如 `avatar_url` 不是合法URL）。 |
+| `401` | `UNAUTHENTICATED` | 未提供有效的身份验证令牌。 |
+| `403` | `PERMISSION_DENIED` | 尝试更新其他用户的信息。 |
+| `404` | `USER_NOT_FOUND` | 指定的用户ID不存在。 |
+| `409` | `USERNAME_CONFLICT` | 尝试更新的用户名已被占用（如果支持更新用户名）。 |
+
+---
+
+## 4. 删除用户 (DELETE /users/{id})
+
+注销并删除指定用户账户。此操作通常是**不可逆**的。
+
+**请求**
+
+*   **URL:** `DELETE /users/{id}`
+*   **路径参数:**
+    *   `id` (string, 必需): 要删除的用户的唯一标识符（UUID）。通常只能删除自己的账户。
+*   **Headers:**
+    *   `Authorization: Bearer <access_token>` (必需)
+*   **请求体:** 通常为空。某些实现可能要求提供密码进行二次确认，此时需提供JSON体，如 `{"password": "user_password"}`。
+
+**成功响应**
+
+*   **HTTP 状态码:** `204 No Content`
+*   **响应体:** 无内容。
+
+**错误响应**
+
+| HTTP 状态码 | 错误码 (code) | 描述 (message) |
+| :--- | :--- | :--- |
+| `401` | `UNAUTHENTICATED` | 未提供有效的身份验证令牌。 |
+| `403` | `PERMISSION_DENIED` | 尝试删除其他用户的账户，或账户处于受保护状态。 |
+| `404` | `USER_NOT_FOUND` | 指定的用户ID不存在。 |
+
+---
+
+## 5. 获取用户列表 (GET /users)
+
+（可选，通常为管理员功能）获取用户列表，支持分页、筛选和排序。
+
+**请求**
+
+*   **URL:** `GET /users`
+*   **Headers:**
+    *   `Authorization: Bearer <access_token>` (必需，且需要管理员权限)
+*   **查询参数 (Query Parameters):**
+    *   `page` (integer, 可选): 页码，从1开始。默认值：`1`。
+    *   `per_page` (integer, 可选): 每页记录数。默认值：`20`，最大值：`100`。
+    *   `status` (string, 可选): 按状态筛选，如 `active`, `inactive`, `suspended`。
+    *   `username` (string, 可选): 按用户名模糊筛选。
+    *   `sort_by` (string, 可选): 排序字段，如 `created_at`, `username`。默认值：`created_at`。
+    *   `order` (string, 可选): 排序顺序，`asc` 或 `desc`。默认值：`desc`。
+
+**成功响应**
+
+*   **HTTP 状态码:** `200 OK`
+*   **响应体 (JSON):**
+    ```json
+    {
+      "users": [
+        {
+          "id": "550e8400-e29b-41d4-a716-446655440000",
+          "username": "johndoe",
+          "email": "john.doe@example.com",
+          "full_name": "John Doe",
+          "status": "active",
+          "created_at": "2023-10-26T10:30:00Z"
+        },
+        // ... 更多用户
+      ],
+      "pagination": {
+        "page": 1,
+        "per_page": 20,
+        "total_count": 150,
+        "total_pages": 8
+      }
+    }
+    ```
+
+**错误响应**
+
+| HTTP 状态码 | 错误码 (code) | 描述 (message) |
+| :--- | :--- | :--- |
+| `401` | `UNAUTHENTICATED` | 未提供有效的身份验证令牌。 |
+| `403` | `

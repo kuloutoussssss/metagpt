@@ -1,0 +1,71 @@
+.task-list-container {
+  padding: 24px;
+  background: #f0f2f5;
+  min-height: 100vh;
+}
+
+.task-list-container .ant-card {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+}
+
+.task-list-container .ant-statistic {
+  text-align: center;
+}
+
+.task-list-container .ant-statistic-title {
+  font-size: 14px;
+  color: #666;
+}
+
+.task-list-container .ant-statistic-content {
+  font-size: 24px;
+  font-weight: bold;
+}
+
+.task-detail .ant-card {
+  background: #fafafa;
+}
+
+.task-detail .ant-card > .ant-card-body {
+  padding: 16px;
+}
+
+.task-detail strong {
+  display: inline-block;
+  width: 100px;
+  color: #666;
+}
+
+.task-list-container .ant-table-tbody > tr:hover {
+  cursor: pointer;
+}
+
+.task-list-container .ant-progress-inner {
+  background: #f0f0f0;
+}
+
+/* 响应式设计 */
+@media (max-width: 768px) {
+  .task-list-container {
+    padding: 16px;
+  }
+
+  .task-list-container .ant-col {
+    margin-bottom: 12px;
+  }
+}
+
+/* 动画效果 */
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.task-list-container .ant-tag-processing {
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}

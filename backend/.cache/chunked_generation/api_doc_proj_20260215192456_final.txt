@@ -1,0 +1,508 @@
+# 项目管理系统 RESTful API 文档
+
+## 1. API 基础信息
+
+### Base URL
+```
+https://api.project-management.com/v1
+```
+
+所有 API 请求均以此为基础路径。
+
+### 认证方式
+本 API 使用基于 JWT (JSON Web Token) 的 Bearer Token 认证机制。
+
+**请求头示例：**
+```http
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+Content-Type: application/json
+```
+
+### 响应格式
+所有响应均采用 JSON 格式，包含以下通用结构：
+
+**成功响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    // 实际返回的数据
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+**错误响应：**
+```json
+{
+  "code": 400,
+  "message": "Bad Request",
+  "errors": [
+    {
+      "field": "email",
+      "message": "邮箱格式不正确"
+    }
+  ],
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 2. 认证接口
+
+### 2.1 用户注册
+注册新用户账户。
+
+**Endpoint:** `POST /auth/register`
+
+**请求体：**
+```json
+{
+  "username": "john_doe",
+  "email": "john@example.com",
+  "password": "SecurePass123!",
+  "full_name": "John Doe",
+  "role": "member" // 可选: admin, manager, member
+}
+```
+
+**响应示例：**
+```json
+{
+  "code": 201,
+  "message": "User registered successfully",
+  "data": {
+    "id": "user_123456",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "created_at": "2024-01-15T10:30:00Z"
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 2.2 用户登录
+获取访问令牌和刷新令牌。
+
+**Endpoint:** `POST /auth/login`
+
+**请求体：**
+```json
+{
+  "email": "john@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+**响应示例：**
+```json
+{
+  "code": 200,
+  "message": "Login successful",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 3600,
+    "user": {
+      "id": "user_123456",
+      "username": "john_doe",
+      "email": "john@example.com",
+      "role": "member"
+    }
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 2.3 刷新访问令牌
+使用刷新令牌获取新的访问令牌。
+
+**Endpoint:** `POST /auth/refresh`
+
+**请求头：**
+```http
+Authorization: Bearer <refresh_token>
+```
+
+**响应示例：**
+```json
+{
+  "code": 200,
+  "message": "Token refreshed successfully",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 3600
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 3. 用户管理接口
+
+### 3.1 获取用户列表
+获取所有用户（需要管理员权限）。
+
+**Endpoint:** `GET /users`
+
+**查询参数：**
+- `page` (可选): 页码，默认 1
+- `limit` (可选): 每页数量，默认 20，最大 100
+- `role` (可选): 按角色过滤
+- `search` (可选): 搜索用户名或邮箱
+
+**响应示例：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "items": [
+      {
+        "id": "user_123456",
+        "username": "john_doe",
+        "email": "john@example.com",
+        "full_name": "John Doe",
+        "role": "member",
+        "created_at": "2024-01-15T10:30:00Z",
+        "updated_at": "2024-01-15T10:30:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 150,
+      "page": 1,
+      "limit": 20,
+      "total_pages": 8
+    }
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 3.2 获取单个用户
+获取指定用户的详细信息。
+
+**Endpoint:** `GET /users/{user_id}`
+
+**响应示例：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "id": "user_123456",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 3.3 更新用户信息
+更新用户信息（用户只能更新自己的信息，管理员可以更新任何用户）。
+
+**Endpoint:** `PUT /users/{user_id}`
+
+**请求体：**
+```json
+{
+  "full_name": "Johnathan Doe",
+  "avatar_url": "https://example.com/avatar.jpg"
+}
+```
+
+**响应示例：**
+```json
+{
+  "code": 200,
+  "message": "User updated successfully",
+  "data": {
+    "id": "user_123456",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "Johnathan Doe",
+    "avatar_url": "https://example.com/avatar.jpg",
+    "role": "member",
+    "updated_at": "2024-01-15T11:30:00Z"
+  },
+  "timestamp": "2024-01-15T11:30:00Z"
+}
+```
+
+### 3.4 删除用户
+删除用户账户（需要管理员权限）。
+
+**Endpoint:** `DELETE /users/{user_id}`
+
+**响应示例：**
+```json
+{
+  "code": 200,
+  "message": "User deleted successfully",
+  "data": null,
+  "timestamp": "2024-01-15T11:30:00Z"
+}
+```
+
+## 4. 项目管理接口
+
+### 4.1 创建项目
+创建新项目。
+
+**Endpoint:** `POST /projects`
+
+**请求体：**
+```json
+{
+  "name": "Website Redesign",
+  "description": "Redesign company website with modern UI/UX",
+  "status": "planning", // planning, active, on_hold, completed, cancelled
+  "start_date": "2024-02-01",
+  "end_date": "2024-06-30",
+  "budget": 50000,
+  "manager_id": "user_123456"
+}
+```
+
+**响应示例：**
+```json
+{
+  "code": 201,
+  "message": "Project created successfully",
+  "data": {
+    "id": "proj_789012",
+    "name": "Website Redesign",
+    "description": "Redesign company website with modern UI/UX",
+    "status": "planning",
+    "start_date": "2024-02-01",
+    "end_date": "2024-06-30",
+    "budget": 50000,
+    "manager_id": "user_123456",
+    "created_by": "user_123456",
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 4.2 获取项目列表
+获取所有项目列表。
+
+**Endpoint:** `GET /projects`
+
+**查询参数：**
+- `page` (可选): 页码
+- `limit` (可选): 每页数量
+- `status` (可选): 按状态过滤
+- `manager_id` (可选): 按项目经理过滤
+
+### 查询参数详情
+
+| 参数名 | 类型 | 是否必填 | 默认值 | 描述 | 示例 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `page` | Integer | 否 | 1 | 指定要返回的页码。必须与 `limit` 参数结合使用以启用分页。 | `?page=2&limit=20` |
+| `limit` | Integer | 否 | 20 | 指定每页返回的项目数量。最大值通常为 100，具体限制请参考服务配置。 | `?limit=50` |
+| `status` | String | 否 | - | 按项目状态进行过滤。可接受的值取决于业务定义，例如：`active`, `pending`, `completed`, `archived`。 | `?status=active` |
+| `manager_id` | String | 否 | - | 按指定的项目经理唯一标识符进行过滤。 | `?manager_id=pm_001` |
+
+### 请求示例
+
+**请求 1：获取第一页项目列表（使用默认分页）**
+```http
+GET /api/v1/projects HTTP/1.1
+Host: api.example.com
+Authorization: Bearer <your_access_token>
+```
+
+**请求 2：获取状态为“进行中”且由特定经理负责的项目，并指定分页**
+```http
+GET /api/v1/projects?status=active&manager_id=pm_001&page=1&limit=30 HTTP/1.1
+Host: api.example.com
+Authorization: Bearer <your_access_token>
+```
+
+### 成功响应
+
+**HTTP 状态码：** `200 OK`
+
+响应体是一个包含分页元数据和项目数据数组的 JSON 对象。
+
+**响应体结构：**
+```json
+{
+  "meta": {
+    "page": 1,
+    "limit": 20,
+    "total_items": 150,
+    "total_pages": 8
+  },
+  "data": [
+    {
+      "id": "proj_001",
+      "name": "新一代支付系统",
+      "description": "重构核心支付处理引擎以提升性能和安全性。",
+      "status": "active",
+      "start_date": "2024-01-15",
+      "end_date": "2024-09-30",
+      "manager": {
+        "id": "pm_001",
+        "name": "张伟"
+      },
+      "created_at": "2023-12-01T10:00:00Z",
+      "updated_at": "2024-03-15T14:30:00Z"
+    },
+    // ... 更多项目对象
+  ]
+}
+```
+
+**字段说明：**
+- `meta.page`: 当前页码。
+- `meta.limit`: 当前每页数量。
+- `meta.total_items`: 符合过滤条件的项目总数。
+- `meta.total_pages`: 总页数（基于 `total_items` 和 `limit` 计算）。
+- `data[]`: 项目对象数组，每个对象包含项目的基本信息。
+
+### 错误响应
+
+**HTTP 状态码：** `400 Bad Request`
+当查询参数无效时返回，例如提供了非法的 `status` 值或超出范围的 `page`/`limit` 值。
+
+```json
+{
+  "error": {
+    "code": "invalid_parameter",
+    "message": "参数'status'的值'cancelled'无效。可接受的值有：active, pending, completed, archived。"
+  }
+}
+```
+
+**HTTP 状态码：** `401 Unauthorized`
+当请求缺少有效的身份验证凭证时返回。
+
+```json
+{
+  "error": {
+    "code": "missing_credentials",
+    "message": "请求未包含认证令牌。"
+  }
+}
+```
+
+### 注意事项
+1.  **分页**：`page` 和 `limit` 参数必须同时提供或同时省略。如果只提供一个，API 将忽略分页参数并返回所有（或按其他条件过滤后的）结果，这可能影响性能。
+2.  **过滤组合**：所有查询参数可以任意组合使用。例如，可以同时按 `status` 和 `manager_id` 进行过滤并分页。
+3.  **性能**：对于可能返回大量数据的查询，强烈建议使用分页。
+4.  **排序**：当前接口默认按项目的 `updated_at` 时间倒序排列（最新修改的在前）。如需其他排序方式，通常需要扩展 API 以支持 `sort` 参数。
+
+好的，我们继续。
+
+---
+
+### **5. 错误处理**
+
+所有 API 在遇到错误时，都会返回一个结构化的错误响应对象，而不是简单的文本消息。这有助于客户端程序化地处理各种异常情况。
+
+**通用错误响应格式：**
+
+```json
+{
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "A human-readable description of the error.",
+    "details": {
+      // 可选字段，包含与错误相关的额外信息，如验证失败的字段列表
+      "field": "field_name",
+      "reason": "具体原因"
+    }
+  }
+}
+```
+
+**HTTP 状态码与错误码对应关系：**
+
+| HTTP 状态码 | 错误码 (示例) | 描述 |
+| :--- | :--- | :--- |
+| `400 Bad Request` | `INVALID_REQUEST` | 请求参数格式错误、缺失或无效。 |
+| | `VALIDATION_FAILED` | 请求体数据验证失败（如字段格式、长度、范围不符）。`details` 字段会包含具体信息。 |
+| `401 Unauthorized` | `UNAUTHENTICATED` | 请求缺少有效的身份认证凭证（如 Token 过期或无效）。 |
+| `403 Forbidden` | `PERMISSION_DENIED` | 用户已认证，但没有执行该操作的权限。 |
+| `404 Not Found` | `RESOURCE_NOT_FOUND` | 请求的资源（如特定ID的项目）不存在。 |
+| `409 Conflict` | `RESOURCE_CONFLICT` | 请求与资源的当前状态冲突（如创建重名项目、重复提交）。 |
+| `429 Too Many Requests` | `RATE_LIMIT_EXCEEDED` | 客户端在短时间内发送了过多请求，已被限流。 |
+| `500 Internal Server Error` | `INTERNAL_ERROR` | 服务器遇到了未预期的错误，无法完成请求。 |
+
+**示例：验证失败错误**
+```json
+{
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "message": "The request contains invalid data.",
+    "details": [
+      {
+        "field": "name",
+        "reason": "Name cannot be empty."
+      },
+      {
+        "field": "email",
+        "reason": "Email format is invalid."
+      }
+    ]
+  }
+}
+```
+
+### **6. 版本控制**
+
+为了确保 API 的稳定性和向后兼容性，所有 API 请求必须在 URL 路径中包含版本号。
+
+*   **格式**：`/api/v{version_number}/{resource_path}`
+*   **示例**：`GET /api/v1/projects`
+*   **策略**：采用 **URI 路径版本控制**。当发布不兼容的变更（重大更新）时，将创建新版本（如 `v2`），旧版本（`v1`）会在一段合理的弃用期后停止维护。
+
+### **7. 安全与认证**
+
+*   **HTTPS**：所有 API 端点必须通过 **HTTPS** 访问，以确保数据传输的安全。
+*   **认证**：默认采用 **Bearer Token**（JWT）认证。客户端需要在请求的 `Authorization` 头部中携带有效的 Token。
+    ```
+    Authorization: Bearer <your_jwt_token_here>
+    ```
+*   **权限**：在认证基础上，系统会实施基于角色（RBAC）或具体资源的细粒度权限控制。`403 Forbidden` 错误表明认证成功但权限不足。
+
+### **8. 速率限制**
+
+为防止滥用和保证服务稳定性，API 设有速率限制。
+*   **响应头**：速率限制信息会在以下 HTTP 响应头中返回：
+    *   `X-RateLimit-Limit`: 在时间窗口内允许的最大请求数。
+    *   `X-RateLimit-Remaining`: 当前时间窗口内剩余的请求数。
+    *   `X-RateLimit-Reset`: 速率限制重置的 UTC 时间戳（秒）。
+*   **超出限制**：当超出限制时，API 将返回 `429 Too Many Requests` 状态码。
+
+### **9. 数据格式与时间**
+
+*   **数据格式**：请求和响应体统一使用 **JSON** 格式。`Content-Type` 头部必须设置为 `application/json`。
+*   **时间戳**：所有日期和时间字段均采用 **ISO 8601** 格式的 **UTC** 时间。
+    *   **格式**：`YYYY-MM-DDTHH:mm:ss.sssZ`
+    *   **示例**：`"2023-10-27T08:30:00.000Z"`
+
+### **10. 最佳实践与建议**
+
+1.  **幂等性**：对于 `POST`、`PATCH`、`DELETE` 等可能改变数据的操作，设计时应尽量保证其**幂等性**。客户端可以通过提供唯一的 `Idempotency-Key` 请求头来实现重试安全。
+2.  **选择字段**：对于返回大型对象的接口（如用户信息包含数十个字段），考虑支持 `fields` 查询参数，允许客户端指定需要返回的字段，以提升性能。
+    *   **示例**：`GET /api/v1/users/123?fields=id,name,avatar`
+3.  **异步操作**：对于耗时较长的操作（如报告生成、批量数据处理），应设计为异步接口。通常模式是：
+    *   `POST /api/v1/reports` 触发任务，立即返回一个 `task_id` 或 `job_id`。
+    *   `GET /api/v1/tasks/{task_id}` 用于查询该异步任务的状态和结果。
+4.  **健康检查**：提供一个无需认证的端点（如 `GET /health`）用于负载均衡器和监控系统检查服务状态。
+
+遵循以上规范，将能设计出**一致、可预测、易于使用和维护**的 RESTful API，极大提升前后端以及第三方开发者的协作效率。
+
+****

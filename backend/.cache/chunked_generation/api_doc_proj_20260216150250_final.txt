@@ -1,0 +1,649 @@
+# 项目管理系统 RESTful API 文档
+
+## 1. API 基础信息
+
+### Base URL
+```
+https://api.project-management.com/v1
+```
+
+### 认证方式
+- 使用 Bearer Token 认证
+- 在请求头中添加：`Authorization: Bearer <access_token>`
+- Token 通过登录接口获取，有效期为 2 小时
+- 可通过刷新 Token 接口续期
+
+### 响应格式
+所有接口均返回 JSON 格式数据，包含以下字段：
+
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {},
+  "timestamp": "2023-10-01T10:30:00Z"
+}
+```
+
+## 2. 认证接口
+
+### 2.1 用户注册
+**POST** `/auth/register`
+
+**请求体：**
+```json
+{
+  "username": "john_doe",
+  "email": "john@example.com",
+  "password": "SecurePass123!",
+  "full_name": "John Doe",
+  "role": "member"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 201,
+  "message": "注册成功",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "created_at": "2023-10-01T10:30:00Z"
+  },
+  "timestamp": "2023-10-01T10:30:00Z"
+}
+```
+
+### 2.2 用户登录
+**POST** `/auth/login`
+
+**请求体：**
+```json
+{
+  "email": "john@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "登录成功",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "bearer",
+    "expires_in": 7200,
+    "user": {
+      "id": "user_123",
+      "username": "john_doe",
+      "email": "john@example.com",
+      "full_name": "John Doe",
+      "role": "member"
+    }
+  },
+  "timestamp": "2023-10-01T10:30:00Z"
+}
+```
+
+### 2.3 刷新 Token
+**POST** `/auth/refresh`
+
+**请求头：**
+```
+Authorization: Bearer <refresh_token>
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Token 刷新成功",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "bearer",
+    "expires_in": 7200
+  },
+  "timestamp": "2023-10-01T10:30:00Z"
+}
+```
+
+## 3. 用户管理接口
+
+### 3.1 获取用户列表
+**GET** `/users`
+
+**查询参数：**
+- `page` (可选): 页码，默认 1
+- `limit` (可选): 每页数量，默认 20，最大 100
+- `role` (可选): 按角色过滤
+- `search` (可选): 搜索用户名或邮箱
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "获取成功",
+  "data": {
+    "items": [
+      {
+        "id": "user_123",
+        "username": "john_doe",
+        "email": "john@example.com",
+        "full_name": "John Doe",
+        "role": "member",
+        "status": "active",
+        "created_at": "2023-10-01T10:30:00Z",
+        "updated_at": "2023-10-01T10:30:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 150,
+      "page": 1,
+      "limit": 20,
+      "total_pages": 8
+    }
+  },
+  "timestamp": "2023-10-01T10:30:00Z"
+}
+```
+
+### 3.2 获取单个用户
+**GET** `/users/{user_id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "获取成功",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "status": "active",
+    "created_at": "2023-10-01T10:30:00Z",
+    "updated_at": "2023-10-01T10:30:00Z"
+  },
+  "timestamp": "2023-10-01T10:30:00Z"
+}
+```
+
+### 3.3 创建用户（管理员）
+**POST** `/users`
+
+**请求体：**
+```json
+{
+  "username": "jane_doe",
+  "email": "jane@example.com",
+  "password": "SecurePass456!",
+  "full_name": "Jane Doe",
+  "role": "admin",
+  "status": "active"
+}
+```
+
+### 3.4 更新用户
+**PUT** `/users/{user_id}`
+
+**请求体：**
+```json
+{
+  "full_name": "John Smith",
+  "role": "manager",
+  "status": "active"
+}
+```
+
+### 3.5 删除用户
+**DELETE** `/users/{user_id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "用户删除成功",
+  "data": null,
+  "timestamp": "2023-10-01T10:30:00Z"
+}
+```
+
+## 4. 项目管理接口
+
+### 4.1 获取项目列表
+**GET** `/projects`
+
+**查询参数：**
+- `page` (可选): 页码，默认 1
+- `limit` (可选): 每页数量，默认 20
+- `status` (可选): 项目状态过滤
+- `owner_id` (可选): 按负责人过滤
+- `search` (可选): 搜索项目名称或描述
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "获取成功",
+  "data": {
+    "items": [
+      {
+        "id": "proj_001",
+        "name": "电商平台重构",
+        "description": "重构现有电商平台，提升性能和用户体验",
+        "status": "in_progress",
+        "owner_id": "user_123",
+        "owner_name": "John Doe",
+        "start_date": "2023-10-01",
+        "end_date": "2023-12-31",
+        "budget": 50000,
+        "progress": 65,
+        "created_at": "2023-09-15T10:30:00Z",
+        "updated_at": "2023-10-01T10:30:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 45,
+      "page": 1,
+      "limit": 20,
+      "total_pages": 3
+    }
+  },
+  "timestamp": "2023-10-01T10:30:00Z"
+}
+```
+
+### 4.2 获取单个项目
+**GET** `/projects/{project_id}`
+
+### 4.3 创建项目
+**POST** `/projects`
+
+**请求体：**
+```json
+{
+  "name": "移动应用开发",
+  "description": "开发新一代移动应用",
+  "status": "planning",
+  "owner_id": "user_123",
+  "start_date": "2023-10-10",
+  "end_date": "2024-03-31",
+  "budget": 75000,
+  "members": ["user_123", "user_456"]
+}
+```
+
+### 4.4 更新项目
+**PUT** `/projects/{project_id}`
+
+**请求体：**
+```json
+{
+  "name": "移动应用开发 V2.0",
+  "description": "开发新一代移动应用，包含更多功能",
+  "status": "in_progress",
+  "progress": 25,
+  "budget": 85000
+}
+```
+
+### 4.5 删除项目
+**DELETE** `/projects/{project_id}`
+
+### 4.6 获取项目成员
+**GET** `/projects/{project_id}/members`
+
+### 4.6 获取项目成员
+**GET** `/projects/{project_id}/members`
+
+**描述**：获取指定项目的所有成员列表。
+
+**请求参数**：
+| 参数 | 位置 | 类型 | 必填 | 描述 |
+|------|------|------|------|------|
+| `project_id` | Path | string | 是 | 项目的唯一标识符。 |
+| `page` | Query | integer | 否 | 页码，用于分页，默认为 1。 |
+| `per_page` | Query | integer | 否 | 每页记录数，默认为 20，最大 100。 |
+
+**请求示例**：
+```http
+GET /projects/12345/members?page=2&per_page=30 HTTP/1.1
+Host: api.example.com
+Authorization: Bearer <access_token>
+```
+
+**响应**：
+- **状态码**：`200 OK`
+- **响应体**：
+  ```json
+  {
+    "data": [
+      {
+        "user_id": "user_001",
+        "username": "alice",
+        "email": "alice@example.com",
+        "role": "admin",
+        "joined_at": "2023-10-01T08:00:00Z"
+      },
+      {
+        "user_id": "user_002",
+        "username": "bob",
+        "email": "bob@example.com",
+        "role": "member",
+        "joined_at": "2023-10-02T09:30:00Z"
+      }
+    ],
+    "pagination": {
+      "page": 2,
+      "per_page": 30,
+      "total_count": 85,
+      "total_pages": 3
+    }
+  }
+  ```
+
+**错误响应**：
+- `401 Unauthorized`：未提供有效的认证令牌。
+- `403 Forbidden`：当前用户无权访问该项目的成员信息。
+- `404 Not Found`：指定的项目不存在。
+
+---
+
+### 4.7 添加项目成员
+**POST** `/projects/{project_id}/members`
+
+**描述**：向指定项目添加一个或多个成员。
+
+**请求参数**：
+| 参数 | 位置 | 类型 | 必填 | 描述 |
+|------|------|------|------|------|
+| `project_id` | Path | string | 是 | 项目的唯一标识符。 |
+
+**请求体**：
+```json
+{
+  "members": [
+    {
+      "user_id": "user_003",
+      "role": "member"
+    },
+    {
+      "email": "charlie@example.com",
+      "role": "viewer"
+    }
+  ]
+}
+```
+| 字段 | 类型 | 必填 | 描述 |
+|------|------|------|------|
+| `members` | array | 是 | 要添加的成员列表。 |
+| `members[].user_id` | string | 否* | 用户的唯一标识符。与 `email` 二选一必填。 |
+| `members[].email` | string | 否* | 用户的邮箱地址。与 `user_id` 二选一必填。 |
+| `members[].role` | string | 是 | 成员角色，可选值：`admin`、`member`、`viewer`。 |
+
+**请求示例**：
+```http
+POST /projects/12345/members HTTP/1.1
+Host: api.example.com
+Authorization: Bearer <access_token>
+Content-Type: application/json
+
+{
+  "members": [
+    {
+      "user_id": "user_003",
+      "role": "member"
+    }
+  ]
+}
+```
+
+**响应**：
+- **状态码**：`201 Created`
+- **响应体**：
+  ```json
+  {
+    "data": [
+      {
+        "user_id": "user_003",
+        "username": "charlie",
+        "email": "charlie@example.com",
+        "role": "member",
+        "joined_at": "2023-10-05T10:00:00Z"
+      }
+    ]
+  }
+  ```
+
+**错误响应**：
+- `400 Bad Request`：请求体格式错误、缺少必填字段、角色无效或用户标识冲突。
+- `401 Unauthorized`：未提供有效的认证令牌。
+- `403 Forbidden`：当前用户无权向该项目添加成员。
+- `404 Not Found`：指定的项目或部分用户不存在。
+- `409 Conflict`：部分用户已是项目成员。
+
+---
+
+### 4.8 更新项目成员角色
+**PATCH** `/projects/{project_id}/members/{user_id}`
+
+**描述**：更新指定项目中某个成员的角色。
+
+**请求参数**：
+| 参数 | 位置 | 类型 | 必填 | 描述 |
+|------|------|------|------|------|
+| `project_id` | Path | string | 是 | 项目的唯一标识符。 |
+| `user_id` | Path | string | 是 | 成员的用户唯一标识符。 |
+
+**请求体**：
+```json
+{
+  "role": "admin"
+}
+```
+| 字段 | 类型 | 必填 | 描述 |
+|------|------|------|------|
+| `role` | string | 是 | 新的成员角色，可选值：`admin`、`member`、`viewer`。 |
+
+**请求示例**：
+```http
+PATCH /projects/12345/members/user_002 HTTP/1.1
+Host: api.example.com
+Authorization: Bearer <access_token>
+Content-Type: application/json
+
+{
+  "role": "admin"
+}
+```
+
+**响应**：
+- **状态码**：`200 OK`
+- **响应体**：
+  ```json
+  {
+    "data": {
+      "user_id": "user_002",
+      "username": "bob",
+      "email": "bob@example.com",
+      "role": "admin",
+      "joined_at": "2023-10-02T09:30:00Z",
+      "updated_at": "2023-10-05T11:00:00Z"
+    }
+  }
+  ```
+
+**错误响应**：
+- `400 Bad Request`：请求体格式错误或角色无效。
+- `401 Unauthorized`：未提供有效的认证令牌。
+- `403 Forbidden`：当前用户无权修改该成员的角色。
+- `404 Not Found`：指定的项目或成员不存在。
+
+---
+
+### 4.9 移除项目成员
+**DELETE** `/projects/{project_id}/members/{user_id}`
+
+**描述**：从指定项目中移除一个成员。
+
+**请求参数**：
+| 参数 | 位置 | 类型 | 必填 | 描述 |
+|------|------|------|------|------|
+| `project_id` | Path | string | 是 | 项目的唯一标识符。 |
+| `user_id` | Path | string | 是 | 成员的用户唯一标识符。 |
+
+**请求示例**：
+```http
+DELETE /projects/12345/members/user_002 HTTP/1.1
+Host: api.example.com
+Authorization: Bearer <access_token>
+```
+
+**响应**：
+- **状态码**：`204 No Content`
+- **响应体**：无
+
+**错误响应**：
+- `401 Unauthorized`：未提供有效的认证令牌。
+- `403 Forbidden`：当前用户无权移除该成员（例如，尝试移除最后一个管理员）。
+- `404 Not Found`：指定的项目或成员不存在。
+
+---
+
+### 5. 任务管理
+任务管理模块允许用户在项目中创建、查看、更新和删除任务。
+
+### 5.1 获取任务列表
+**GET** `/projects/{project_id}/tasks`
+
+**描述**：获取指定项目的任务列表，支持分页、筛选和排序。
+
+**请求参数**：
+| 参数 | 位置 | 类型 | 必填 | 描述 |
+|------|------|------|------|------|
+| `project_id` | Path | string | 是 | 项目的唯一标识符。 |
+| `status` | Query | string | 否 | 按任务状态筛选，可选值：`pending`、`in_progress`、`completed`、`cancelled`。 |
+| `assignee_id` | Query | string | 否 | 按负责人用户ID筛选。 |
+| `priority` | Query | string | 否 | 按优先级筛选，可选值：`low`、`medium`、`high`、`urgent`。 |
+| `due_before` | Query | string | 否 | 筛选截止日期早于指定日期（ISO 8601格式）。 |
+| `due_after` | Query | string | 否 | 筛选截止日期晚于指定日期（ISO 8601格式）。 |
+| `sort_by` | Query | string | 否 | 排序字段，可选值：`created_at`、`updated_at`、`due_date`、`priority`。默认为 `created_at`。 |
+| `order` | Query | string | 否 | 排序顺序，可选值：`asc`、`desc`。默认为 `desc`。 |
+| `page` | Query | integer | 否 | 页码，默认为 1。 |
+| `
+
+| `page_size` | Query | integer | 否 | 每页记录数，默认为 20，最大为 100。 |
+| `start_time` | Query | string | 否 | 查询开始时间，ISO 8601 格式，例如 `2023-10-01T00:00:00Z`。 |
+| `end_time` | Query | string | 否 | 查询结束时间，ISO 8601 格式，例如 `2023-10-31T23:59:59Z`。 |
+
+### 响应体
+
+响应体为 JSON 格式，包含分页信息和数据列表。
+
+**字段说明：**
+
+| 字段名 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `code` | integer | 业务状态码。`200` 表示成功，非 `200` 表示失败。 |
+| `message` | string | 对响应状态的描述信息。 |
+| `data` | object | 响应数据主体。 |
+| `data.total` | integer | 符合查询条件的总记录数。 |
+| `data.page` | integer | 当前页码。 |
+| `data.page_size` | integer | 当前每页记录数。 |
+| `data.list` | array\<object\> | 数据对象数组。每个对象的字段结构取决于具体的资源类型。 |
+
+**示例：**
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "total": 150,
+    "page": 1,
+    "page_size": 20,
+    "list": [
+      {
+        "id": "resource_001",
+        "name": "示例资源",
+        "status": "active",
+        "created_at": "2023-10-15T08:30:00Z"
+      },
+      // ... 更多资源对象
+    ]
+  }
+}
+```
+
+### 错误响应
+
+当请求参数错误、认证失败或服务器内部错误时，会返回相应的错误信息。
+
+**通用错误响应格式：**
+
+| 字段名 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `code` | integer | 错误状态码。 |
+| `message` | string | 错误描述信息，便于调试。 |
+| `request_id` | string | 本次请求的唯一标识，用于问题追踪。 |
+
+**常见错误码：**
+
+| 状态码 | 错误码 (code) | 说明 |
+| :--- | :--- | :--- |
+| 400 | 40001 | 请求参数无效（如格式错误、必填项缺失）。 |
+| 401 | 40101 | 认证失败（如 Token 无效或已过期）。 |
+| 403 | 40301 | 权限不足，禁止访问该资源。 |
+| 404 | 40401 | 请求的资源不存在。 |
+| 429 | 42901 | 请求频率超限，请稍后重试。 |
+| 500 | 50001 | 服务器内部错误。 |
+
+**错误响应示例：**
+
+```json
+{
+  "code": 40001,
+  "message": "Invalid parameter: `page_size` must be between 1 and 100.",
+  "request_id": "req_abc123def456"
+}
+```
+
+---
+
+## 3. 资源端点详述
+
+### 3.1 用户资源 (Users)
+
+管理平台用户的基本信息。
+
+#### `GET /api/v1/users`
+
+获取用户列表。
+
+**请求参数：**
+除上述通用查询参数外，还支持以下字段：
+
+| 参数名 | 位置 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| `username` | Query | string | 否 | 按用户名模糊匹配。 |
+| `email` | Query | string | 否 | 按邮箱精确匹配。 |
+| `status` | Query | string | 否 | 按状态过滤，可选值：`active`, `inactive`, `suspended`。 |
+
+**响应体 `data.list` 中的对象结构：**
+
+| 字段名 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | string | 用户唯一标识。 |
+| `username` | string | 用户名。 |
+| `email` | string | 邮箱地址。 |
+| `status` | string | 账户状态。 |
+| `created_at` | string | 账户创建时间，ISO 8601 格式。 |
+| `last_login_at` | string | 最后登录时间，ISO 8601 格式，可能为 `null`。 |

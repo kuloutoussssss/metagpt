@@ -1,0 +1,554 @@
+# 项目管理系统 RESTful API 文档
+
+## 1. API 基础信息
+
+### Base URL
+```
+https://api.project-management.com/v1
+```
+
+所有 API 请求均以此为基础路径。
+
+### 认证方式
+本 API 使用基于 JWT (JSON Web Token) 的 Bearer Token 认证机制。
+
+**请求头示例：**
+```http
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+Content-Type: application/json
+```
+
+### 响应格式
+所有响应均采用 JSON 格式，包含以下字段：
+
+**成功响应示例：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    // 实际数据
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+**错误响应示例：**
+```json
+{
+  "code": 400,
+  "message": "Invalid request parameters",
+  "error": "详细错误信息",
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 2. 认证接口
+
+### 2.1 用户注册
+注册新用户账户。
+
+**Endpoint:** `POST /auth/register`
+
+**请求体：**
+```json
+{
+  "username": "john_doe",
+  "email": "john@example.com",
+  "password": "SecurePass123!",
+  "full_name": "John Doe",
+  "role": "member" // 可选: admin, manager, member
+}
+```
+
+**响应：**
+```json
+{
+  "code": 201,
+  "message": "User registered successfully",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "created_at": "2024-01-15T10:30:00Z"
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 2.2 用户登录
+获取访问令牌。
+
+**Endpoint:** `POST /auth/login`
+
+**请求体：**
+```json
+{
+  "email": "john@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Login successful",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 3600,
+    "user": {
+      "id": "user_123",
+      "username": "john_doe",
+      "email": "john@example.com",
+      "role": "member"
+    }
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 2.3 刷新访问令牌
+使用刷新令牌获取新的访问令牌。
+
+**Endpoint:** `POST /auth/refresh`
+
+**请求头：**
+```http
+Authorization: Bearer [refresh_token]
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Token refreshed successfully",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 3600
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 3. 用户管理接口
+
+### 3.1 获取用户列表
+获取所有用户（需要管理员权限）。
+
+**Endpoint:** `GET /users`
+
+**查询参数：**
+- `page` (可选): 页码，默认 1
+- `limit` (可选): 每页数量，默认 20
+- `role` (可选): 按角色过滤
+- `search` (可选): 搜索用户名或邮箱
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "users": [
+      {
+        "id": "user_123",
+        "username": "john_doe",
+        "email": "john@example.com",
+        "full_name": "John Doe",
+        "role": "member",
+        "status": "active",
+        "created_at": "2024-01-15T10:30:00Z",
+        "updated_at": "2024-01-15T10:30:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 150,
+      "page": 1,
+      "limit": 20,
+      "total_pages": 8
+    }
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 3.2 获取单个用户
+获取指定用户的详细信息。
+
+**Endpoint:** `GET /users/{user_id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "status": "active",
+    "projects_count": 5,
+    "tasks_count": 12,
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 3.3 更新用户信息
+更新用户信息（用户只能更新自己的信息，管理员可以更新任何用户）。
+
+**Endpoint:** `PUT /users/{user_id}`
+
+**请求体：**
+```json
+{
+  "full_name": "Johnathan Doe",
+  "avatar_url": "https://example.com/avatar.jpg"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "User updated successfully",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "Johnathan Doe",
+    "avatar_url": "https://example.com/avatar.jpg",
+    "updated_at": "2024-01-15T11:30:00Z"
+  },
+  "timestamp": "2024-01-15T11:30:00Z"
+}
+```
+
+### 3.4 删除用户
+删除用户账户（需要管理员权限）。
+
+**Endpoint:** `DELETE /users/{user_id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "User deleted successfully",
+  "data": null,
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 4. 项目管理接口
+
+### 4.1 创建项目
+创建新项目。
+
+**Endpoint:** `POST /projects`
+
+**请求体：**
+```json
+{
+  "name": "Website Redesign",
+  "description": "Redesign company website with modern UI/UX",
+  "status": "planning", // planning, active, on_hold, completed, cancelled
+  "start_date": "2024-02-01",
+  "end_date": "2024-06-30",
+  "budget": 50000,
+  "client_name": "ABC Corp",
+  "members": ["user_123", "user_456"]
+}
+```
+
+**响应：**
+```json
+{
+  "code": 201,
+  "message": "Project created successfully",
+  "data": {
+    "id": "proj_789",
+    "name": "Website Redesign",
+    "description": "Redesign company website with modern UI/UX",
+    "status": "planning",
+    "start_date": "2024-02-01",
+    "end_date": "2024-06-30",
+    "budget": 50000,
+    "client_name": "ABC Corp",
+    "owner_id": "user_123",
+    "progress": 0,
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+### 4.2 获取项目列表
+获取所有项目列表。
+
+**Endpoint:** `GET /projects`
+
+**查询参数：**
+- `page` (可选): 页码
+- `limit` (可选): 每页数量
+- `status` (可选): 按状态过滤
+- `owner_id` (可选): 按负责人
+
+**响应示例：**
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "items": [
+      {
+        "id": "task_001",
+        "title": "API 设计评审",
+        "description": "完成用户管理模块的 API 设计文档评审",
+        "status": "in_progress",
+        "priority": "high",
+        "owner_id": "user_123",
+        "created_at": "2023-10-26T08:30:00Z",
+        "updated_at": "2023-10-27T14:20:00Z"
+      },
+      {
+        "id": "task_002",
+        "title": "数据库迁移",
+        "description": "执行从 v1 到 v2 的数据库迁移脚本",
+        "status": "pending",
+        "priority": "medium",
+        "owner_id": "user_456",
+        "created_at": "2023-10-25T10:15:00Z",
+        "updated_at": "2023-10-25T10:15:00Z"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 10,
+      "total_items": 45,
+      "total_pages": 5
+    }
+  }
+}
+```
+
+**错误响应：**
+
+| HTTP 状态码 | 错误码 | 说明 |
+| :--- | :--- | :--- |
+| 400 | `INVALID_PARAMETER` | 查询参数无效（例如，`page` 或 `limit` 为负数） |
+| 401 | `UNAUTHORIZED` | 未提供有效的身份验证令牌 |
+| 403 | `FORBIDDEN` | 当前用户无权访问任务列表 |
+| 500 | `INTERNAL_ERROR` | 服务器内部错误 |
+
+---
+
+### 2. 创建新任务
+`POST /api/v1/tasks`
+
+**功能描述：** 创建一个新的任务。
+
+**请求头：**
+- `Authorization: Bearer <access_token>` (必需)
+- `Content-Type: application/json` (必需)
+
+**请求体：**
+
+| 字段名 | 类型 | 必需 | 描述 | 约束与示例 |
+| :--- | :--- | :--- | :--- | :--- |
+| `title` | string | 是 | 任务标题 | 长度 1-200 字符，例如：`"完成周报"` |
+| `description` | string | 否 | 任务详细描述 | 长度不超过 5000 字符 |
+| `status` | string | 否 | 任务初始状态 | 默认为 `"pending"`。可选值：`pending`, `in_progress`, `completed`, `cancelled` |
+| `priority` | string | 否 | 任务优先级 | 默认为 `"medium"`。可选值：`low`, `medium`, `high`, `urgent` |
+| `owner_id` | string | 否 | 负责人 ID | 默认为当前用户 ID。必须是系统中存在的用户 ID |
+
+**响应示例 (成功 201 Created)：**
+
+```json
+{
+  "code": 201,
+  "message": "Task created successfully",
+  "data": {
+    "id": "task_003",
+    "title": "完成周报",
+    "description": "汇总本周项目进展并编写周报",
+    "status": "pending",
+    "priority": "medium",
+    "owner_id": "user_123",
+    "created_at": "2023-10-27T09:45:00Z",
+    "updated_at": "2023-10-27T09:45:00Z"
+  }
+}
+```
+
+**错误响应：**
+
+| HTTP 状态码 | 错误码 | 说明 |
+| :--- | :--- | :--- |
+| 400 | `VALIDATION_ERROR` | 请求体字段验证失败（例如，`title` 为空或过长） |
+| 400 | `INVALID_OWNER` | 指定的 `owner_id` 不存在 |
+| 401 | `UNAUTHORIZED` | 未提供有效的身份验证令牌 |
+| 403 | `FORBIDDEN` | 当前用户无权创建任务（或无权指派给指定负责人） |
+| 409 | `DUPLICATE_TITLE` | 已存在相同标题的任务（根据业务规则可选） |
+| 500 | `INTERNAL_ERROR` | 服务器内部错误 |
+
+---
+
+### 3. 获取单个任务详情
+`GET /api/v1/tasks/{task_id}`
+
+**功能描述：** 根据任务 ID 获取单个任务的详细信息。
+
+**路径参数：**
+- `task_id` (必需): 任务的唯一标识符。
+
+**请求头：**
+- `Authorization: Bearer <access_token>` (必需)
+
+**响应示例 (成功 200 OK)：**
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "id": "task_001",
+    "title": "API 设计评审",
+    "description": "完成用户管理模块的 API 设计文档评审",
+    "status": "in_progress",
+    "priority": "high",
+    "owner_id": "user_123",
+    "created_at": "2023-10-26T08:30:00Z",
+    "updated_at": "2023-10-27T14:20:00Z",
+    "subtasks": [
+      {
+        "id": "sub_001",
+        "title": "评审接口定义",
+        "completed": true
+      }
+    ],
+    "comments_count": 3
+  }
+}
+```
+
+**错误响应：**
+
+| HTTP 状态码 | 错误码 | 说明 |
+| :--- | :--- | :--- |
+| 401 | `UNAUTHORIZED` | 未提供有效的身份验证令牌 |
+| 403 | `FORBIDDEN` | 当前用户无权查看此任务 |
+| 404 | `TASK_NOT_FOUND` | 指定的任务 ID 不存在 |
+| 500 | `INTERNAL_ERROR` | 服务器内部错误 |
+
+---
+
+### 4. 更新任务
+`PATCH /api/v1/tasks/{task_id}`
+
+**功能描述：** 部分更新一个已存在的任务。仅需传递需要更新的字段。
+
+**路径参数：**
+- `task_id` (必需): 任务的唯一标识符。
+
+**请求头：**
+- `Authorization: Bearer <access_token>` (必需)
+- `Content-Type: application/json` (必需)
+
+**请求体 (示例)：**
+可以包含 `title`, `description`, `status`, `priority`, `owner_id` 中的任意一个或多个字段，规则与创建任务时相同。
+
+```json
+{
+  "status": "completed",
+  "priority": "low"
+}
+```
+
+**响应示例 (成功 200 OK)：**
+
+```json
+{
+  "code": 200,
+  "message": "Task updated successfully",
+  "data": {
+    "id": "task_001",
+    "title": "API 设计评审",
+    "description": "完成用户管理模块的 API 设计文档评审",
+    "status": "completed",
+    "priority": "low",
+    "owner_id": "user_123",
+    "created_at": "2023-10-26T08:30:00Z",
+    "updated_at": "2023-10-27T15:00:00Z"
+  }
+}
+```
+
+**错误响应：**
+错误码与“创建新任务”和“获取单个任务详情”的端点类似，额外包括：
+| HTTP 状态码 | 错误码 | 说明 |
+| :--- | :--- | :--- |
+| 400 | `INVALID_STATUS_TRANSITION` | 尝试的状态变更不符合业务规则（例如，从 `completed` 改为 `pending`） |
+
+---
+
+### 5. 删除任务
+`DELETE /api/v1/tasks/{task_id}`
+
+**功能描述：** 删除一个任务。根据业务需求，可以是软删除（标记为删除）或硬删除。
+
+**路径参数：**
+- `task_id` (必需): 任务的唯一标识符。
+
+**请求头：**
+- `Authorization: Bearer <access_token>` (必需)
+
+**响应示例 (成功 200 OK)：**
+
+```json
+{
+  "code": 200,
+  "message": "Task deleted successfully"
+}
+```
+
+**错误响应：**
+
+| HTTP 状态码 | 错误码 | 说明 |
+| :--- | :--- | :--- |
+| 401 | `UNAUTHORIZED` | 未提供有效的身份验证令牌 |
+| 403 | `FORBIDDEN` | 当前用户无权删除此任务 |
+| 404 | `TASK_NOT_FOUND` | 指定的任务 ID 不存在 |
+| 409 | `TASK_LOCKED` | 任务当前处于无法删除的状态（例如，正在进行中） |
+| 500 | `INTERNAL_ERROR` | 服务器内部错误 |
+
+---
+
+## 四、 设计说明与最佳实践
+
+1.  **幂等性 (Idempotency):** `POST /tasks` 创建操作，建议通过客户端生成的唯一请求ID (`X-Request-Id` 头) 来实现幂等性，防止重复创建。
+
+2.  **版本控制 (Versioning):** 建议在 URI 路径中明确 API 版本，例如 `/v1/tasks`。这为未来的不兼容变更提供了清晰的升级路径，比使用自定义请求头更直观和易于缓存。
+
+3.  **分页与过滤 (Pagination & Filtering):** 对于返回集合的端点（如 `GET /tasks`），必须实现分页以防止返回过多数据。推荐使用 `limit` 和 `offset` 参数（例如 `GET /tasks?limit=20&offset=40`），并在响应体中包含分页元数据，如总记录数。同时，应支持常见的过滤、排序（`sort`）和字段选择（`fields`）参数，以增强客户端的灵活性。
+
+4.  **错误处理 (Error Handling):** 使用标准的 HTTP 状态码（如 400 表示客户端错误，500 表示服务器错误）。在响应体中返回结构化的错误信息，至少应包含 `code`（应用错误码）、`message`（人类可读信息）和可选的 `details` 字段。这有助于客户端进行统一的错误处理和调试。
+
+5.  **速率限制 (Rate Limiting):** 为保护服务资源，应对 API 调用实施速率限制。建议在响应头中返回限制信息，例如 `X-RateLimit-Limit`（总限制）、`X-RateLimit-Remaining`（剩余次数）和 `X-RateLimit-Reset`（限制重置时间戳）。
+
+6.  **HATEOAS (Hypermedia as the Engine of Application State):** 在资源表示中嵌入相关链接（`links`），指导客户端发现和访问下一步可能的状态或操作。例如，在任务资源中可包含指向 `self`、`update` 或 `delete` 的链接。这虽然增加了初始复杂度，但提升了 API 的可发现性和松耦合性。
+
+7.  **文档与工具 (Documentation & Tooling):** 使用 OpenAPI (Swagger) 规范来编写和维护 API 文档。这不仅能生成交互式文档供开发者查阅，还能用于生成客户端 SDK、进行自动化测试和验证请求/响应格式。确保文档实时更新并与实现同步。
+
+****

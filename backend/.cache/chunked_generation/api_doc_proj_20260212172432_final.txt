@@ -1,0 +1,590 @@
+# 项目管理系统 RESTful API 文档
+
+## 1. API 基础信息
+
+### Base URL
+```
+https://api.project-management.com/v1
+```
+
+### 认证方式
+- 使用 Bearer Token 认证
+- 在请求头中携带：`Authorization: Bearer {access_token}`
+- 访问受保护接口时必须提供有效的 access_token
+
+### 响应格式
+所有响应均采用 JSON 格式，包含以下字段：
+
+**成功响应示例：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    // 实际数据
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+**错误响应示例：**
+```json
+{
+  "code": 401,
+  "message": "Unauthorized",
+  "error": "Invalid access token",
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 2. 认证接口
+
+### 2.1 用户注册
+- **URL:** `/auth/register`
+- **方法:** `POST`
+- **描述:** 创建新用户账户
+- **请求体:**
+```json
+{
+  "username": "john_doe",
+  "email": "john@example.com",
+  "password": "SecurePass123!",
+  "full_name": "John Doe",
+  "role": "member" // 可选: admin, manager, member
+}
+```
+- **成功响应:**
+```json
+{
+  "code": 201,
+  "message": "User registered successfully",
+  "data": {
+    "id": "user_123456",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "created_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+### 2.2 用户登录
+- **URL:** `/auth/login`
+- **方法:** `POST`
+- **描述:** 用户登录获取访问令牌
+- **请求体:**
+```json
+{
+  "email": "john@example.com",
+  "password": "SecurePass123!"
+}
+```
+- **成功响应:**
+```json
+{
+  "code": 200,
+  "message": "Login successful",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 3600,
+    "user": {
+      "id": "user_123456",
+      "username": "john_doe",
+      "email": "john@example.com",
+      "role": "member"
+    }
+  }
+}
+```
+
+### 2.3 刷新访问令牌
+- **URL:** `/auth/refresh`
+- **方法:** `POST`
+- **描述:** 使用刷新令牌获取新的访问令牌
+- **请求头:**
+```
+Authorization: Bearer {refresh_token}
+```
+- **成功响应:**
+```json
+{
+  "code": 200,
+  "message": "Token refreshed successfully",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 3600
+  }
+}
+```
+
+## 3. 用户管理接口
+
+### 3.1 获取用户列表
+- **URL:** `/users`
+- **方法:** `GET`
+- **描述:** 获取所有用户列表（仅管理员）
+- **查询参数:** 支持分页参数（见第7节）
+- **成功响应:**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "items": [
+      {
+        "id": "user_123456",
+        "username": "john_doe",
+        "email": "john@example.com",
+        "full_name": "John Doe",
+        "role": "member",
+        "status": "active",
+        "created_at": "2024-01-15T10:30:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 150,
+      "page": 1,
+      "per_page": 20,
+      "total_pages": 8
+    }
+  }
+}
+```
+
+### 3.2 获取单个用户
+- **URL:** `/users/{user_id}`
+- **方法:** `GET`
+- **描述:** 获取指定用户信息
+- **成功响应:**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "id": "user_123456",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "status": "active",
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+### 3.3 更新用户信息
+- **URL:** `/users/{user_id}`
+- **方法:** `PUT`
+- **描述:** 更新用户信息（用户只能更新自己的信息，管理员可更新任何用户）
+- **请求体:**
+```json
+{
+  "full_name": "John Smith",
+  "avatar_url": "https://example.com/avatar.jpg"
+}
+```
+- **成功响应:**
+```json
+{
+  "code": 200,
+  "message": "User updated successfully",
+  "data": {
+    "id": "user_123456",
+    "full_name": "John Smith",
+    "updated_at": "2024-01-15T11:30:00Z"
+  }
+}
+```
+
+### 3.4 删除用户
+- **URL:** `/users/{user_id}`
+- **方法:** `DELETE`
+- **描述:** 删除用户（仅管理员）
+- **成功响应:**
+```json
+{
+  "code": 200,
+  "message": "User deleted successfully"
+}
+```
+
+## 4. 项目管理接口
+
+### 4.1 创建项目
+- **URL:** `/projects`
+- **方法:** `POST`
+- **描述:** 创建新项目
+- **请求体:**
+```json
+{
+  "name": "Website Redesign",
+  "description": "Redesign company website with modern UI/UX",
+  "status": "planning", // planning, active, on_hold, completed, cancelled
+  "start_date": "2024-02-01",
+  "end_date": "2024-06-30",
+  "budget": 50000,
+  "manager_id": "user_123456"
+}
+```
+- **成功响应:**
+```json
+{
+  "code": 201,
+  "message": "Project created successfully",
+  "data": {
+    "id": "project_789012",
+    "name": "Website Redesign",
+    "description": "Redesign company website with modern UI/UX",
+    "status": "planning",
+    "start_date": "2024-02-01",
+    "end_date": "2024-06-30",
+    "budget": 50000,
+    "manager_id": "user_123456",
+    "created_by": "user_123456",
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+### 4.2 获取项目列表
+- **URL:** `/projects`
+- **方法:** `GET`
+- **描述:** 获取项目列表
+- **查询参数:**
+  - `status`: 按状态筛选
+  - `manager_id`: 按项目经理筛选
+  - `search`: 关键词搜索
+- **成功响应:**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "items": [
+      {
+        "id": "project_789012",
+        "name": "Website Redesign",
+        "description": "Redesign company website with modern UI/UX",
+        "status": "planning",
+        "progress": 0,
+        "start_date": "2024-02-01",
+        "end_date": "2024-06-30",
+        "manager": {
+          "id": "user_123456",
+          "full_name": "John Doe"
+        },
+        "created_at": "2024-01-15T10:30:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 45,
+      "page": 1,
+      "per_page": 20,
+      "total_pages": 3
+    }
+  }
+}
+```
+
+### 4.3 获取单个项目
+- **URL:** `/
+
+**URL:** `/projects/{project_id}`  
+**方法:** `GET`  
+**描述:** 获取指定ID的项目详细信息。  
+
+**请求参数:**  
+| 参数名 | 位置 | 类型 | 必填 | 描述 |
+|--------|------|------|------|------|
+| project_id | path | string | 是 | 项目的唯一标识符。 |
+
+**响应示例 (成功):**  
+```json
+{
+  "data": {
+    "id": "proj_abc123",
+    "name": "智能家居系统",
+    "description": "一个基于物联网的智能家居控制平台。",
+    "owner_id": "user_789",
+    "created_at": "2023-10-05T08:30:00Z",
+    "updated_at": "2023-10-10T14:20:00Z"
+  }
+}
+```
+
+**响应状态码:**  
+- `200 OK`: 请求成功，返回项目数据。  
+- `404 Not Found`: 指定的项目ID不存在。  
+
+---
+
+### 4.4 更新项目信息
+**URL:** `/projects/{project_id}`  
+**方法:** `PUT`  
+**描述:** 更新指定项目的部分或全部信息。  
+
+**请求参数:**  
+| 参数名 | 位置 | 类型 | 必填 | 描述 |
+|--------|------|------|------|------|
+| project_id | path | string | 是 | 项目的唯一标识符。 |
+
+**请求体 (JSON):**  
+| 字段名 | 类型 | 必填 | 描述 |
+|--------|------|------|------|
+| name | string | 否 | 项目的新名称。 |
+| description | string | 否 | 项目的新描述。 |
+
+**请求示例:**  
+```json
+{
+  "name": "智能家居系统升级版",
+  "description": "优化了用户界面和增加了设备兼容性。"
+}
+```
+
+**响应示例 (成功):**  
+```json
+{
+  "data": {
+    "id": "proj_abc123",
+    "name": "智能家居系统升级版",
+    "description": "优化了用户界面和增加了设备兼容性。",
+    "owner_id": "user_789",
+    "created_at": "2023-10-05T08:30:00Z",
+    "updated_at": "2023-10-15T09:45:00Z"
+  }
+}
+```
+
+**响应状态码:**  
+- `200 OK`: 更新成功，返回更新后的项目数据。  
+- `400 Bad Request`: 请求体格式错误或包含无效数据。  
+- `404 Not Found`: 指定的项目ID不存在。  
+
+---
+
+### 4.5 删除项目
+**URL:** `/projects/{project_id}`  
+**方法:** `DELETE`  
+**描述:** 删除指定ID的项目。  
+
+**请求参数:**  
+| 参数名 | 位置 | 类型 | 必填 | 描述 |
+|--------|------|------|------|------|
+| project_id | path | string | 是 | 项目的唯一标识符。 |
+
+**响应示例 (成功):**  
+```json
+{
+  "message": "项目已成功删除。"
+}
+```
+
+**响应状态码:**  
+- `204 No Content`: 删除成功，无返回内容（常见实现）。  
+- `404 Not Found`: 指定的项目ID不存在。  
+
+---
+
+## 5. 任务管理接口  
+任务（Task）是项目中的具体工作单元，支持创建、查询、更新和删除操作。  
+
+### 5.1 创建任务  
+**URL:** `/projects/{project_id}/tasks`  
+**方法:** `POST`  
+**描述:** 在指定项目中创建一个新任务。  
+
+**请求参数:**  
+| 参数名 | 位置 | 类型 | 必填 | 描述 |
+|--------|------|------|------|------|
+| project_id | path | string | 是 | 所属项目的唯一标识符。 |
+
+**请求体 (JSON):**  
+| 字段名 | 类型 | 必填 | 描述 |
+|--------|------|------|------|
+| title | string | 是 | 任务的标题。 |
+| description | string | 否 | 任务的详细描述。 |
+| assignee_id | string | 否 | 分配给的用户ID。 |
+| due_date | string | 否 | 截止日期，ISO 8601格式（如 `2023-12-31`）。 |
+| priority | string | 否 | 优先级，可选值: `low`, `medium`, `high`。默认 `medium`。 |
+
+**请求示例:**  
+```json
+{
+  "title": "设计用户登录界面",
+  "description": "完成登录页面的UI/UX设计。",
+  "assignee_id": "user_456",
+  "due_date": "2023-11-30",
+  "priority": "high"
+}
+```
+
+**响应示例 (成功):**  
+```json
+{
+  "data": {
+    "id": "task_xyz789",
+    "project_id": "proj_abc123",
+    "title": "设计用户登录界面",
+    "description": "完成登录页面的UI/UX设计。",
+    "assignee_id": "user_456",
+    "due_date": "2023-11-30",
+    "priority": "high",
+    "status": "pending",
+    "created_at": "2023-10-15T10:00:00Z",
+    "updated_at": "2023-10-15T10:00:00Z"
+  }
+}
+```
+
+**响应状态码:**  
+- `201 Created`: 任务创建成功。  
+- `400 Bad Request`: 请求体格式错误或缺少必填字段。  
+- `404 Not Found`: 指定的项目ID不存在。
+
+好的，我们继续生成 `POST /api/v1/projects/{projectId}/tasks` 接口的剩余部分。
+
+---
+
+### **请求示例**
+
+**请求**
+```http
+POST /api/v1/projects/123e4567-e89b-12d3-a456-426614174000/tasks
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+Content-Type: application/json
+
+{
+  "title": "设计用户登录界面",
+  "description": "完成登录页面的UI/UX设计稿，包含手机号登录和第三方登录入口。",
+  "assigneeId": "user-456",
+  "priority": "high",
+  "dueDate": "2023-12-15",
+  "labels": ["design", "frontend"]
+}
+```
+
+**成功响应 (201 Created)**
+```http
+HTTP/1.1 201 Created
+Content-Type: application/json
+Location: /api/v1/tasks/987e6543-e21b-43d3-b654-123456789abc
+
+{
+  "id": "987e6543-e21b-43d3-b654-123456789abc",
+  "projectId": "123e4567-e89b-12d3-a456-426614174000",
+  "title": "设计用户登录界面",
+  "description": "完成登录页面的UI/UX设计稿，包含手机号登录和第三方登录入口。",
+  "assigneeId": "user-456",
+  "status": "todo",
+  "priority": "high",
+  "dueDate": "2023-12-15",
+  "labels": ["design", "frontend"],
+  "createdAt": "2023-11-01T10:30:00Z",
+  "updatedAt": "2023-11-01T10:30:00Z",
+  "createdBy": "user-123"
+}
+```
+
+**错误响应示例 (400 Bad Request)**
+```http
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "请求参数验证失败",
+    "details": [
+      {
+        "field": "title",
+        "message": "标题不能为空"
+      },
+      {
+        "field": "dueDate",
+        "message": "截止日期格式无效，应为 YYYY-MM-DD"
+      }
+    ]
+  }
+}
+```
+
+**错误响应示例 (404 Not Found)**
+```http
+HTTP/1.1 404 Not Found
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PROJECT_NOT_FOUND",
+    "message": "ID为 '123e4567-e89b-12d3-a456-426614174000' 的项目不存在"
+  }
+}
+```
+
+---
+
+### **2. 获取项目任务列表 `GET /api/v1/projects/{projectId}/tasks`**
+
+此接口用于分页获取指定项目下的所有任务。
+
+#### **请求参数**
+
+| 参数名 | 位置 | 类型 | 必填 | 描述 | 示例 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `projectId` | Path | string (UUID) | 是 | 项目的唯一标识符。 | `123e4567-e89b-12d3-a456-426614174000` |
+| `status` | Query | string | 否 | 按任务状态过滤。可选值：`todo`, `in_progress`, `review`, `done`。 | `status=in_progress` |
+| `assigneeId` | Query | string | 否 | 按负责人ID过滤。 | `assigneeId=user-456` |
+| `priority` | Query | string | 否 | 按优先级过滤。可选值：`low`, `medium`, `high`, `urgent`。 | `priority=high` |
+| `label` | Query | string | 否 | 按标签过滤（可多次使用以匹配多个标签）。 | `label=bug&label=frontend` |
+| `page` | Query | integer | 否 | 页码，从1开始。默认为 `1`。 | `page=2` |
+| `limit` | Query | integer | 否 | 每页记录数。默认为 `20`，最大 `100`。 | `limit=50` |
+| `sortBy` | Query | string | 否 | 排序字段。可选值：`createdAt`, `updatedAt`, `dueDate`, `priority`。默认为 `createdAt`。 | `sortBy=dueDate` |
+| `order` | Query | string | 否 | 排序顺序。可选值：`asc` (升序), `desc` (降序)。默认为 `desc`。 | `order=asc` |
+
+#### **响应**
+
+**成功响应 (200 OK)**
+返回一个包含任务列表和分页信息的数据对象。
+
+**响应体结构 (application/json)**
+```json
+{
+  "data": [
+    {
+      "id": "string (UUID)",
+      "projectId": "string (UUID)",
+      "title": "string",
+      "description": "string",
+      "assigneeId": "string",
+      "status": "string",
+      "priority": "string",
+      "dueDate": "string (date)",
+      "labels": ["string"],
+      "createdAt": "string (date-time)",
+      "updatedAt": "string (date-time)",
+      "createdBy": "string"
+    }
+    // ... 更多任务对象
+  ],
+  "pagination": {
+    "page": "integer",
+    "limit": "integer",
+    "totalItems": "integer",
+    "totalPages": "integer",
+    "hasNext": "boolean",
+    "hasPrev": "boolean"
+  }
+}
+```
+
+**状态码**
+- `200 OK`: 请求成功，返回任务列表。
+- `400 Bad Request`: 查询参数格式错误（如页码非数字）。
+- `404 Not Found`: 指定的项目ID不存在。

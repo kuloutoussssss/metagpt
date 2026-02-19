@@ -1,0 +1,873 @@
+好的，作为资深系统架构师，我将为您设计一个专业、可落地的AI智能客服系统架构。
+
+---
+
+# AI智能客服系统架构设计文档
+
+## 1. 系统总体架构
+
+本系统采用**前后端分离**的微服务化分层架构，以支持高并发、高可用和灵活扩展。总体架构分为四层：接入层、应用服务层、AI能力层和数据持久层。
+
+```mermaid
+graph TB
+    subgraph “接入层 (Access Layer)”
+        A[Web/移动端] --> B(API Gateway)
+        C[客服工作台] --> B
+    end
+
+    subgraph “应用服务层 (Application Service Layer)”
+        B --> D[用户对话服务]
+        B --> E[知识库管理服务]
+        B --> F[工单流转服务]
+        B --> G[数据分析服务]
+        B --> H[用户/权限服务]
+        D --> I[会话状态管理]
+    end
+
+    subgraph “AI能力层 (AI Capability Layer)”
+        D --> J[意图识别服务]
+        D --> K[多轮对话引擎]
+        D --> L[情感分析服务]
+        J & K --> M[向量检索/RAG服务]
+        M --> N[大语言模型接口/本地模型]
+        E --> O[知识库嵌入服务]
+    end
+
+    subgraph “数据持久层 (Data Persistence Layer)”
+        I --> P[(Redis缓存)]
+        D & E & F & G & H --> Q[(MySQL主库)]
+        Q --> R[(MySQL从库)]
+        M & O --> S[(向量数据库)]
+        G --> T[(Elasticsearch)]
+        U[(对象存储)]
+    end
+
+    style A fill:#e1f5fe
+    style C fill:#e1f5fe
+    style D fill:#f3e5f5
+    style E fill:#f3e5f5
+    style F fill:#f3e5f5
+    style G fill:#f3e5f5
+    style H fill:#f3e5f5
+    style J fill:#e8f5e8
+    style K fill:#e8f5e8
+    style L fill:#e8f5e8
+    style M fill:#e8f5e8
+    style N fill:#e8f5e8
+    style O fill:#e8f5f5
+```
+
+**架构说明**：
+- **接入层**：统一入口，负责路由、限流、认证。
+- **应用服务层**：核心业务逻辑，按领域划分为独立微服务。
+- **AI能力层**：封装所有AI功能，作为可插拔组件服务于业务层。
+- **数据持久层**：根据数据类型选择最佳存储方案，读写分离提升性能。
+
+
+
+---
+
+## 2. 技术栈详细说明
+
+### 2.1 后端技术栈 (Python)
+| 组件 | 技术选型 | 说明 |
+| :--- | :--- | :--- |
+| **Web框架** | **FastAPI** | 高性能，异步支持完善，自动生成API文档（OpenAPI）。 |
+| **异步框架** | **asyncio** | Python原生异步I/O框架，配合`httpx`, `aiomysql`等库。 |
+| **ORM** | **SQLAlchemy** + **Alembic** | 成熟ORM，支持异步。Alembic用于数据库迁移。 |
+| **任务队列** | **Celery** + **Redis** | 处理异步任务，如知识库嵌入、生成分析报表。 |
+| **API网关** | **Kong** / **Nginx + Lua** | 路由、认证、限流、负载均衡。初期可用Nginx。 |
+| **服务发现/配置** | **Consul** / **etcd** | 微服务治理。单体或服务少时可暂缓。 |
+| **容器化** | **Docker** | 应用容器化，保证环境一致性。 |
+| **编排** | **Docker Compose** (开发) / **K8s** (生产) | 生产环境建议使用K8s管理微服务。 |
+
+### 2.2 AI模型与技术栈
+| 功能 | 技术选型 | 说明 |
+| :--- | :--- | :--- |
+| **意图识别** | **BERT** / **RoBERTa** (PyTorch) | 微调预训练模型，用于用户query分类。 |
+| **情感分析** | 情感分析专用模型 (如`sklearn` SVM) | 或使用预训练模型的文本分类头。 |
+| **向量化/Embedding** | **Sentence Transformers** (如`all-MiniLM-L6-v2`) | 将文本转换为向量，用于检索。 |
+| **大语言模型** | **OpenAI API** / **Azure OpenAI** / **本地模型** | 核心问答与多轮对话。本地可选ChatGLM3、Qwen等。 |
+| **向量数据库** | **Milvus** / **Qdrant** / **PGVector** | 存储和快速检索知识库向量。 |
+| **多轮对话管理** | **自定义状态机** / **LangChain** | 管理对话上下文和流程。 |
+
+### 2.3 前端技术栈
+| 组件 | 技术选型 | 说明 |
+| :--- | :--- | :--- |
+| **框架** | **Vue 3** (Composition API) 或 **React 18** | 现代化前端框架，生态丰富。 |
+| **构建工具** | **Vite** | 极速的开发构建体验。 |
+| **UI组件库** | **Element Plus** (Vue) / **Ant Design** (React) | 快速搭建企业级中后台界面。 |
+| **状态管理** | **Pinia** (Vue) / **Redux Toolkit** (React) | 集中管理应用状态。 |
+| **路由** | **Vue Router** / **React Router** | 前端单页面应用路由。 |
+| **HTTP客户端** | **axios** | 基于Promise的HTTP库。 |
+| **客服组件** | 自研或 **ChatUI** / **React Chatbot** | 实现聊天窗口、消息气泡等组件。 |
+
+### 2.4 数据存储与中间件
+| 类型 | 技术选型 | 说明 |
+| :--- | :--- | :--- |
+| **主业务数据库** | **MySQL 8.0** | 存储用户、对话、工单、知识库元数据等。 |
+| **缓存** | **Redis** | 存储会话状态、热点数据、Celery Broker。 |
+| **向量数据库** | **Milvus** 或 **Qdrant** | 专为向量检索优化，性能远超传统数据库。 |
+| **搜索引擎** | **Elasticsearch** | 用于对话记录、工单内容的复杂搜索与分析。 |
+| **对象存储** | **MinIO** (自建) / **阿里云OSS** | 存储知识库中的图片、PDF等非结构化文档。 |
+| **消息队列** | **RabbitMQ** 或 **Redis Streams** | 服务间解耦通信，如转人工通知。 |
+
+
+
+---
+
+## 3. 数据模型设计 (核心部分)
+
+### 3.1 核心实体关系图 (ERD)
+```mermaid
+erDiagram
+    User ||--o{ Conversation : initiates
+    User ||--o{ Ticket : creates
+    Agent ||--o{ Ticket : handles
+    Conversation ||--o{ Message : contains
+    Conversation ||--|| Ticket : escalates_to
+    KnowledgeBase ||--o{ Document : contains
+    Document ||--o{ Chunk : split_into
+
+    User {
+        bigint id PK
+        varchar username
+        varchar email
+        varchar phone
+        enum role
+        datetime created_at
+    }
+    Agent {
+        bigint id PK
+        bigint user_id FK
+        varchar department
+        int current_load
+        bool is_online
+    }
+    Conversation {
+        varchar session_id PK
+        bigint user_id FK
+        bigint agent_id FK
+        enum status
+        json context
+        datetime started_at
+        datetime updated_at
+    }
+    Message {
+        bigint id PK
+        varchar session_id FK
+        enum sender_type
+        text content
+        json metadata
+        datetime sent_at
+    }
+    Ticket {
+        bigint id PK
+        varchar title
+        text description
+        bigint user_id FK
+        bigint agent_id FK
+        enum priority
+        enum status
+        datetime created_at
+        datetime resolved_at
+    }
+    KnowledgeBase {
+        bigint id PK
+        varchar name
+        varchar description
+        bigint owner_id FK
+        bool is_active
+    }
+    Document {
+        bigint id PK
+        bigint kb_id FK
+        varchar title
+        varchar file_path
+        varchar file_type
+        varchar checksum
+        datetime uploaded_at
+        datetime processed_at
+    }
+    Chunk {
+        uuid id PK
+        bigint doc_id FK
+        text content
+        vector embedding
+        int chunk_index
+        json metadata
+    }
+```
+
+### 3.2 关键表结构与索引设计
+
+**
+
+### 3.2 关键表结构与索引设计
+
+为了支撑上述数据模型，并确保系统在高并发读写、复杂向量检索及海量数据下的性能，我们设计了以下核心表结构及索引策略。数据库选型为 **PostgreSQL 13+**，并启用 **pgvector** 扩展以支持向量运算。
+
+#### 3.2.1 核心表结构
+
+**1. 知识库表 (`knowledge_base`)**
+此表为系统的顶层组织单元，存储所有知识库的元信息。
+
+```sql
+CREATE TABLE knowledge_base (
+    id BIGSERIAL PRIMARY KEY,
+    tenant_id VARCHAR(64) NOT NULL, -- 租户ID，支持多租户隔离
+    name VARCHAR(255) NOT NULL, -- 知识库名称
+    description TEXT, -- 描述信息
+    embedding_model VARCHAR(128) NOT NULL DEFAULT ‘text-embedding-ada-002‘, -- 使用的嵌入模型
+    chunk_strategy VARCHAR(64) NOT NULL DEFAULT ‘recursive_split‘, -- 分段策略
+    chunk_size INT NOT NULL DEFAULT 1000, -- 分段大小（字符）
+    chunk_overlap INT NOT NULL DEFAULT 200, -- 分段重叠（字符）
+    is_active BOOLEAN NOT NULL DEFAULT TRUE, -- 是否激活
+    created_by VARCHAR(128), -- 创建者
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    -- 唯一性约束：同一租户下知识库名称唯一
+    CONSTRAINT uk_knowledge_base_tenant_name UNIQUE (tenant_id, name)
+);
+```
+
+**2. 文档表 (`document`)**
+存储上传的原始文档信息，与知识库为多对一关系。
+
+```sql
+CREATE TABLE document (
+    id BIGSERIAL PRIMARY KEY,
+    kb_id BIGINT NOT NULL, -- 所属知识库ID
+    file_name VARCHAR(512) NOT NULL, -- 原始文件名
+    file_path VARCHAR(1024), -- 在对象存储中的路径
+    file_size BIGINT, -- 文件大小（字节）
+    mime_type VARCHAR(128), -- 文件MIME类型
+    hash_sha256 CHAR(64) NOT NULL, -- 文件内容哈希，用于去重
+    status VARCHAR(32) NOT NULL DEFAULT ‘uploaded‘, -- 状态: uploaded, processing, completed, failed
+    error_message TEXT, -- 处理失败时的错误信息
+    metadata JSONB, -- 原始元数据（如作者、标题等，从文件解析）
+    processed_at TIMESTAMP WITH TIME ZONE, -- 处理完成时间
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    -- 外键约束
+    CONSTRAINT fk_document_knowledge_base FOREIGN KEY (kb_id) REFERENCES knowledge_base (id) ON DELETE CASCADE,
+    -- 唯一性约束：同一知识库内，文件内容哈希唯一，避免重复处理
+    CONSTRAINT uk_document_kb_hash UNIQUE (kb_id, hash_sha256)
+);
+```
+
+**3. 文档分段表 (`document_chunk`)**
+系统的核心表，存储文本分段及其对应的向量嵌入。
+
+```sql
+CREATE TABLE document_chunk (
+    id BIGSERIAL PRIMARY KEY,
+    doc_id BIGINT NOT NULL, -- 所属文档ID
+    chunk_index INT NOT NULL, -- 分段在文档中的顺序索引
+    content TEXT NOT NULL, -- 分段文本内容
+    content_length INT NOT NULL, -- 内容长度（字符数），用于过滤
+    embedding vector(1536) NOT NULL, -- 向量嵌入，维度1536对应text-embedding-ada-002
+    metadata JSONB NOT NULL DEFAULT ‘{}‘::jsonb, -- 结构化元数据
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    -- 外键约束
+    CONSTRAINT fk_chunk_document FOREIGN KEY (doc_id) REFERENCES document (id) ON DELETE CASCADE,
+    -- 唯一性约束：同一文档内，分段索引唯一
+    CONSTRAINT uk_chunk_doc_index UNIQUE (doc_id, chunk_index)
+);
+```
+*注：`vector(1536)` 数据类型由 `pgvector` 扩展提供。*
+
+**4. 问答会话表 (`chat_session`)**
+存储用户问答会话的上下文，用于实现多轮对话。
+
+```sql
+CREATE TABLE chat_session (
+    id BIGSERIAL PRIMARY KEY,
+    kb_id BIGINT NOT NULL, -- 关联的知识库ID
+    session_id VARCHAR(128) NOT NULL, -- 前端生成的会话唯一标识
+    title VARCHAR(512), -- 会话标题（通常由首条问题生成）
+    user_id VARCHAR(128), -- 用户标识
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    -- 外键约束
+    CONSTRAINT fk_session_knowledge_base FOREIGN KEY (kb_id) REFERENCES knowledge_base (id) ON DELETE CASCADE,
+    -- 唯一性约束
+    CONSTRAINT uk_session_id UNIQUE (session_id)
+);
+```
+
+**5. 对话记录表 (`chat_message`)**
+存储会话中的每一条消息，包括用户问题和AI回答。
+
+```sql
+CREATE TABLE chat_message (
+    id BIGSERIAL PRIMARY KEY,
+    session_id VARCHAR(128) NOT NULL, -- 所属会话ID
+    message_index INT NOT NULL, -- 消息在会话中的顺序
+    role VARCHAR(16) NOT NULL, -- ‘user‘ 或 ‘assistant‘
+    content TEXT NOT NULL, -- 消息内容
+    references JSONB, -- 引用的来源分段ID数组，用于展示引用溯源
+    token_count INT, -- 消息的Token消耗数，用于成本核算
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    -- 外键约束（逻辑关联，非物理外键，以提升灵活性和性能）
+    -- 索引将确保查询效率
+    CONSTRAINT fk_message_session FOREIGN KEY (session_id) REFERENCES chat_session (session_id) ON DELETE CASCADE
+);
+```
+
+#### 3.2.2 关键索引设计
+
+合理的索引是保证查询性能，尤其是向量相似性搜索性能的关键。
+
+**1. 向量相似性搜索索引 (`document_chunk` 表)**
+在 `embedding` 列上创建 **IVFFlat** 索引，以加速近似最近邻（ANN）搜索。
+```sql
+CREATE INDEX idx_document_chunk_embedding_ivfflat ON document_chunk USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
+```
+*参数说明*：
+- `lists = 100`：将数据集聚类为100个列表。此值需要在数据量（分段数）和查询精度/速度间权衡。对于亿级分段，可能需要增加到1000以上。
+- `vector_cosine_ops`：使用余弦相似度作为距离度量，这是文本嵌入检索的常用标准。
+
+**2. 业务查询索引**
+- **文档表 (`document`)**:
+    ```sql
+    -- 按知识库和状态查询是高频操作
+    CREATE INDEX idx_document_kb_status ON document (kb_id, status);
+    -- 按处理时间排序
+    CREATE INDEX idx_document_processed_at ON document (processed_at DESC);
+    ```
+
+- **文档分段表 (`document_chunk`)**:
+    ```sql
+    -- 根据文档ID和索引快速获取某个文档的所有分段
+    CREATE INDEX idx_document_chunk_doc_id ON document_chunk (doc_id);
+    -- 支持按知识库ID进行过滤的联合查询（通过文档表关联）
+    CREATE INDEX idx_document_chunk_created_at ON document_chunk (created_at DESC);
+    ```
+
+- **问答与会话表**:
+    ```sql
+    -- 快速获取某个知识库下的所有会话
+    CREATE INDEX idx_chat_session_kb_updated ON chat_session (kb_id, updated_at DESC);
+    -- 快速获取某个会话下的所有消息
+    CREATE INDEX idx_chat_message_session_index ON chat_message (session_id, message_index);
+    ```
+
+#### 3.2.3 分区策略考虑
+
+对于超大规模应用（例如，单个知识库文档数超过千万），可以考虑对 `document_chunk` 表进行分区，以提升管理和查询性能。
+
+**分区方案**：按 `kb_id`（知识库ID）进行哈希分区或范围分区。
+- **优点**：将不同知识库的数据物理隔离，提高查询的并行度，简化历史数据清理。
+- **实施时机**：可在项目后期根据实际数据增长情况评估引入。
+
+```sql
+-- 示例：按 kb_id 哈希分区（需在应用层维护分区键与文档的映射，或通过触发器实现）
+CREATE TABLE document_chunk_partitioned (
+    -- 表结构同 document_chunk
+    ...
+) PARTITION BY HASH (kb_id);
+-- 创建分区表
+CREATE TABLE document_chunk_p1 PARTITION OF document_chunk_partitioned FOR VALUES WITH (MODULUS 4, REMAINDER 0);
+CREATE TABLE document_chunk_p2 PARTITION OF document_chunk_partitioned FOR VALUES WITH (MODULUS 4, REMAINDER 1);
+-- ... 更多分区
+```
+
+## 4.3 索引设计策略
+
+### 4.3.1 主键与唯一索引
+```sql
+-- 主键索引（自动创建）
+-- document_chunks 表主键为 (document_id, chunk_index)
+-- 支持快速按文档和分块顺序查询
+
+-- 唯一约束确保数据一致性
+ALTER TABLE document_chunks 
+ADD CONSTRAINT unique_document_chunk 
+UNIQUE (document_id, chunk_index);
+```
+
+### 4.3.2 查询优化索引
+```sql
+-- 1. 向量相似度查询索引（核心业务）
+CREATE INDEX idx_chunk_embedding_ann 
+ON document_chunks 
+USING ivfflat (embedding vector_cosine_ops)
+WITH (lists = 100);
+
+-- 2. 文档维度查询索引
+CREATE INDEX idx_document_metadata 
+ON document_chunks (document_id, created_at, chunk_type);
+
+-- 3. 时间范围查询索引
+CREATE INDEX idx_temporal_query 
+ON document_chunks (created_at, document_id);
+
+-- 4. 状态过滤索引
+CREATE INDEX idx_chunk_status 
+ON document_chunks (status) 
+WHERE status IN ('active', 'processing');
+
+-- 5. 复合查询索引（元数据过滤 + 向量搜索）
+CREATE INDEX idx_metadata_vector 
+ON document_chunks (document_type, language, embedding vector_cosine_ops);
+```
+
+### 4.3.3 分区表索引策略
+```sql
+-- 每个分区单独创建本地索引（提高查询性能）
+CREATE INDEX idx_partition_embedding_0 
+ON document_chunk_partitioned_0 
+USING ivfflat (embedding vector_cosine_ops);
+
+CREATE INDEX idx_partition_embedding_1 
+ON document_chunk_partitioned_1 
+USING ivfflat (embedding vector_cosine_ops);
+
+CREATE INDEX idx_partition_embedding_2 
+ON document_chunk_partitioned_2 
+USING ivfflat (embedding vector_cosine_ops);
+
+CREATE INDEX idx_partition_embedding_3 
+ON document_chunk_partitioned_3 
+USING ivfflat (embedding vector_cosine_ops);
+```
+
+### 4.3.4 索引维护策略
+```sql
+-- 定期重建索引（维护计划）
+CREATE OR REPLACE FUNCTION maintain_vector_indexes()
+RETURNS void AS $$
+BEGIN
+    -- 每月重建一次向量索引
+    REINDEX INDEX CONCURRENTLY idx_chunk_embedding_ann;
+    
+    -- 更新统计信息
+    ANALYZE document_chunks;
+    
+    -- 分区索引维护
+    FOR i IN 0..3 LOOP
+        EXECUTE format('REINDEX INDEX CONCURRENTLY idx_partition_embedding_%s', i);
+        EXECUTE format('ANALYZE document_chunk_partitioned_%s', i);
+    END LOOP;
+END;
+$$ LANGUAGE plpgsql;
+```
+
+## 4.4 性能优化配置
+
+### 4.4.1 PostgreSQL 参数调优
+```sql
+-- postgresql.conf 关键配置
+shared_preload_libraries = 'pgvector,pg_stat_statements'
+max_connections = 200
+shared_buffers = 8GB
+effective_cache_size = 24GB
+maintenance_work_mem = 2GB
+checkpoint_completion_target = 0.9
+wal_buffers = 16MB
+default_statistics_target = 500
+random_page_cost = 1.1
+effective_io_concurrency = 200
+work_mem = 64MB
+min_wal_size = 4GB
+max_wal_size = 16GB
+max_worker_processes = 8
+max_parallel_workers_per_gather = 4
+max_parallel_workers = 8
+```
+
+### 4.4.2 向量搜索优化
+```sql
+-- 1. 调整 IVF 索引参数
+ALTER INDEX idx_chunk_embedding_ann 
+SET (lists = 200) 
+WHERE current_setting('server_version_num')::int >= 120000;
+
+-- 2. 查询性能优化
+SET ivfflat.probes = 10;  -- 平衡精度与性能
+
+-- 3. 并行查询配置
+SET max_parallel_workers_per_gather = 4;
+SET parallel_setup_cost = 1000;
+SET parallel_tuple_cost = 0.1;
+```
+
+### 4.4.3 连接池配置（PgBouncer）
+```ini
+# pgbouncer.ini
+[databases]
+vectordb = host=localhost port=5432 dbname=vectordb
+
+[pgbouncer]
+pool_mode = transaction
+max_client_conn = 1000
+default_pool_size = 20
+reserve_pool_size = 5
+```
+
+## 4.5 数据生命周期管理
+
+### 4.5.1 数据保留策略
+```sql
+-- 1. 软删除机制
+ALTER TABLE document_chunks 
+ADD COLUMN deleted_at TIMESTAMPTZ DEFAULT NULL;
+
+-- 2. 自动归档旧数据
+CREATE TABLE document_chunks_archive (
+    LIKE document_chunks INCLUDING ALL
+) PARTITION BY RANGE (created_at);
+
+-- 3. 数据保留策略函数
+CREATE OR REPLACE FUNCTION archive_old_chunks(retention_months INT DEFAULT 12)
+RETURNS BIGINT AS $$
+DECLARE
+    archived_count BIGINT;
+BEGIN
+    INSERT INTO document_chunks_archive
+    SELECT * FROM document_chunks 
+    WHERE created_at < NOW() - (retention_months || ' months')::INTERVAL
+      AND deleted_at IS NOT NULL;
+    
+    GET DIAGNOSTICS archived_count = ROW_COUNT;
+    
+    -- 删除已归档数据
+    DELETE FROM document_chunks 
+    WHERE created_at < NOW() - (retention_months || ' months')::INTERVAL
+      AND deleted_at IS NOT NULL;
+    
+    RETURN archived_count;
+END;
+$$ LANGUAGE plpgsql;
+```
+
+### 4.5.2 定期维护任务
+```sql
+-- 创建维护任务表
+CREATE TABLE maintenance_logs (
+    id SERIAL PRIMARY KEY,
+    task_name VARCHAR(100),
+    started_at TIMESTAMPTZ DEFAULT NOW(),
+    completed_at TIMESTAMPTZ,
+    rows_affected BIGINT,
+    status VARCHAR(20)
+);
+
+-- 自动化维护作业
+CREATE OR REPLACE PROCEDURE run_scheduled_maintenance()
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    -- 记录开始
+    INSERT INTO maintenance_logs (task_name, status) 
+    VALUES ('daily_maintenance', 'started');
+    
+    -- 1. 清理临时数据
+    DELETE FROM document_chunks 
+    WHERE status = 'temporary' 
+      AND created_at < NOW() - INTERVAL '1 hour';
+    
+    -- 2. 更新统计信息
+    ANALYZE document_chunks;
+    
+    -- 3. 检查索引健康度
+    PERFORM maintain_vector_indexes();
+    
+    -- 4. 归档旧数据（每月执行一次）
+    IF EXTRACT(DAY FROM NOW()) = 1 THEN
+        PERFORM archive_old_chunks(12);
+    END IF;
+    
+    -- 记录完成
+    UPDATE maintenance_logs 
+    SET status = 'completed', 
+        completed_at = NOW()
+    WHERE task_name = 'daily_maintenance' 
+      AND completed_at IS NULL;
+END;
+$$;
+```
+
+## 4.6 监控与告警
+
+### 4.6.1 性能监控视图
+```sql
+-- 1. 查询性能监控
+CREATE VIEW vector_query_stats AS
+SELECT 
+    queryid,
+    query,
+    calls,
+    total_time,
+    mean_time,
+    rows,
+    shared_blks_hit,
+    shared_blks_read
+FROM pg_stat_statements
+WHERE query LIKE '%embedding%' 
+   OR query LIKE '%vector%'
+ORDER BY total_time DESC;
+
+-- 2. 索引使用统计
+CREATE VIEW index_usage_stats AS
+SELECT 
+    schemaname,
+    tablename,
+    indexname,
+    idx_scan,
+    idx_tup_read,
+    idx_tup_fetch
+FROM pg_stat_user_indexes
+WHERE schemaname = 'public'
+ORDER BY idx_scan DESC;
+
+-- 3. 分区表监控
+CREATE VIEW partition_monitoring AS
+SELECT 
+    parent_table,
+    partition_name,
+    total_size,
+    row_count,
+    last_analyzed
+FROM (
+    SELECT 
+        inhparent::regclass AS parent_table,
+        inhrelid::regclass AS partition_name,
+        pg_total_relation_size(inhrelid) AS total_size,
+        n_live_tup AS row_count,
+        last_analyzed
+    FROM pg_inherits
+    JOIN pg_stat_user_tables ON inhrelid = relid
+) AS partition_stats;
+```
+
+### 4.6.2 告警阈值配置
+```sql
+-- 创建告警规则表
+CREATE TABLE alert_rules (
+    id SERIAL PRIMARY KEY,
+    metric_name VARCHAR(100),
+    threshold_value NUMERIC,
+    severity VARCHAR(20),
+    notification_channel VARCHAR(50),
+    is_active BOOLEAN DEFAULT true
+);
+
+-- 插入默认告警规则
+
+```sql
+-- 插入默认告警规则
+INSERT INTO alert_rules (rule_name, metric_name, condition_type, threshold_value, severity, duration_seconds, notification_channel, is_active) VALUES
+-- CPU相关规则
+('CPU使用率过高告警', 'system.cpu.usage', 'GREATER_THAN', 80.0, 'WARNING', 300, 'email,slack', true),
+('CPU使用率严重告警', 'system.cpu.usage', 'GREATER_THAN', 95.0, 'CRITICAL', 60, 'email,slack,pagerduty', true),
+('CPU负载告警', 'system.cpu.load_average_1m', 'GREATER_THAN', 4.0, 'WARNING', 300, 'email,slack', true),
+
+-- 内存相关规则
+('内存使用率告警', 'system.memory.usage', 'GREATER_THAN', 85.0, 'WARNING', 300, 'email,slack', true),
+('内存使用率严重告警', 'system.memory.usage', 'GREATER_THAN', 95.0, 'CRITICAL', 60, 'email,slack,pagerduty', true),
+
+-- 磁盘相关规则
+('磁盘使用率告警', 'system.disk.usage', 'GREATER_THAN', 80.0, 'WARNING', 600, 'email,slack', true),
+('磁盘使用率严重告警', 'system.disk.usage', 'GREATER_THAN', 90.0, 'CRITICAL', 300, 'email,slack,pagerduty', true),
+('磁盘inode使用率告警', 'system.disk.inode_usage', 'GREATER_THAN', 80.0, 'WARNING', 600, 'email', true),
+
+-- 网络相关规则
+('网络连接数告警', 'system.network.connections', 'GREATER_THAN', 10000, 'WARNING', 300, 'email,slack', true),
+('网络错误率告警', 'system.network.error_rate', 'GREATER_THAN', 0.01, 'CRITICAL', 60, 'email,slack,pagerduty', true),
+
+-- 应用相关规则
+('应用响应时间告警', 'application.response_time.p95', 'GREATER_THAN', 1000, 'WARNING', 300, 'email,slack', true),
+('应用错误率告警', 'application.error_rate', 'GREATER_THAN', 0.05, 'CRITICAL', 60, 'email,slack,pagerduty', true),
+('应用QPS突增告警', 'application.qps', 'INCREASE_RATIO', 2.0, 'WARNING', 60, 'email,slack', true),
+
+-- 数据库相关规则
+('数据库连接数告警', 'database.connections.active', 'GREATER_THAN', 100, 'WARNING', 300, 'email,slack', true),
+('数据库慢查询告警', 'database.queries.slow', 'GREATER_THAN', 10, 'WARNING', 300, 'email', true),
+
+-- 业务指标规则
+('订单失败率告警', 'business.order.failure_rate', 'GREATER_THAN', 0.03, 'CRITICAL', 300, 'email,slack,pagerduty', true),
+('支付成功率下降告警', 'business.payment.success_rate', 'DECREASE_RATIO', 0.3, 'CRITICAL', 300, 'email,slack,pagerduty', true);
+
+-- 创建告警历史表
+CREATE TABLE alert_history (
+    id BIGSERIAL PRIMARY KEY,
+    alert_id VARCHAR(100) NOT NULL,
+    rule_id INTEGER REFERENCES alert_rules(id),
+    metric_name VARCHAR(100) NOT NULL,
+    metric_value DOUBLE PRECISION NOT NULL,
+    threshold_value DOUBLE PRECISION NOT NULL,
+    severity VARCHAR(20) NOT NULL,
+    alert_message TEXT NOT NULL,
+    triggered_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at TIMESTAMP,
+    status VARCHAR(20) DEFAULT 'TRIGGERED',
+    acknowledged_by VARCHAR(100),
+    acknowledged_at TIMESTAMP,
+    notification_sent BOOLEAN DEFAULT false,
+    tags JSONB,
+    INDEX idx_alert_history_alert_id (alert_id),
+    INDEX idx_alert_history_triggered_at (triggered_at),
+    INDEX idx_alert_history_status (status),
+    INDEX idx_alert_history_metric_name (metric_name)
+);
+
+-- 创建告警静默表
+CREATE TABLE alert_silences (
+    id BIGSERIAL PRIMARY KEY,
+    silence_name VARCHAR(200) NOT NULL,
+    matchers JSONB NOT NULL, -- 匹配规则，如 [{"name": "host", "value": "web-01"}]
+    starts_at TIMESTAMP NOT NULL,
+    ends_at TIMESTAMP NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    comment TEXT,
+    is_active BOOLEAN DEFAULT true,
+    INDEX idx_alert_silences_time_range (starts_at, ends_at),
+    INDEX idx_alert_silences_active (is_active)
+);
+
+-- 创建告警升级策略表
+CREATE TABLE alert_escalation_policies (
+    id BIGSERIAL PRIMARY KEY,
+    policy_name VARCHAR(200) NOT NULL,
+    rule_id INTEGER REFERENCES alert_rules(id),
+    wait_minutes INTEGER NOT NULL DEFAULT 5,
+    escalate_to VARCHAR(100) NOT NULL, -- 升级目标：用户、用户组、通知渠道等
+    max_escalations INTEGER DEFAULT 3,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 创建函数：检查并触发告警
+CREATE OR REPLACE FUNCTION check_and_trigger_alert(
+    p_metric_name VARCHAR(100),
+    p_metric_value DOUBLE PRECISION,
+    p_tags JSONB DEFAULT '{}'
+) RETURNS TABLE (
+    triggered BOOLEAN,
+    alert_id VARCHAR(100),
+    rule_name VARCHAR(200),
+    severity VARCHAR(20),
+    message TEXT
+) AS $$
+DECLARE
+    v_rule RECORD;
+    v_alert_id VARCHAR(100);
+    v_current_time TIMESTAMP := CURRENT_TIMESTAMP;
+    v_silence_count INTEGER;
+BEGIN
+    -- 遍历所有活跃的告警规则
+    FOR v_rule IN 
+        SELECT * FROM alert_rules 
+        WHERE is_active = true 
+        AND metric_name = p_metric_name
+    LOOP
+        -- 检查是否满足告警条件
+        IF (v_rule.condition_type = 'GREATER_THAN' AND p_metric_value > v_rule.threshold_value) OR
+           (v_rule.condition_type = 'LESS_THAN' AND p_metric_value < v_rule.threshold_value) OR
+           (v_rule.condition_type = 'EQUAL' AND p_metric_value = v_rule.threshold_value) THEN
+            
+            -- 检查是否存在静默规则
+            SELECT COUNT(*) INTO v_silence_count
+            FROM alert_silences
+            WHERE is_active = true
+            AND v_current_time BETWEEN starts_at AND ends_at
+            AND matchers @> p_tags;
+            
+            IF v_silence_count = 0 THEN
+                -- 生成唯一告警ID
+                v_alert_id := 'alert_' || md5(random()::text || clock_timestamp()::text) || '_' || extract(epoch from v_current_time);
+                
+                -- 插入告警历史
+                INSERT INTO alert_history (
+                    alert_id, rule_id, metric_name, metric_value, 
+                    threshold_value, severity, alert_message, 
+                    triggered_at, tags
+                ) VALUES (
+                    v_alert_id, v_rule.id, p_metric_name, p_metric_value,
+                    v_rule.threshold_value, v_rule.severity,
+                    v_rule.rule_name || ': ' || p_metric_name || ' = ' || p_metric_value || 
+                    ' exceeds threshold ' || v_rule.threshold_value,
+                    v_current_time, p_tags
+                );
+                
+                -- 返回结果
+                triggered := true;
+                alert_id := v_alert_id;
+                rule_name := v_rule.rule_name;
+                severity := v_rule.severity;
+                message := v_rule.rule_name || ' triggered with value ' || p_metric_value;
+                RETURN NEXT;
+            END IF;
+        END IF;
+    END LOOP;
+    
+    -- 如果没有触发告警，返回默认值
+    IF NOT FOUND THEN
+        triggered := false;
+        alert_id := NULL;
+        rule_name := NULL;
+        severity := NULL;
+        message := NULL;
+        RETURN NEXT;
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 创建函数：解析告警
+CREATE OR REPLACE FUNCTION resolve_alert(
+    p_alert_id VARCHAR(100),
+    p_resolved_by VARCHAR(100) DEFAULT 'system'
+) RETURNS BOOLEAN AS $$
+BEGIN
+    UPDATE
+
+UPDATE issues 
+SET 
+    status = p_status,
+    resolved_at = CASE 
+                    WHEN p_status IN ('resolved', 'closed') THEN CURRENT_TIMESTAMP 
+                    ELSE resolved_at 
+                 END,
+    resolved_by = CASE 
+                    WHEN p_status IN ('resolved', 'closed') THEN p_resolved_by 
+                    ELSE resolved_by 
+                 END,
+    updated_at = CURRENT_TIMESTAMP
+WHERE 
+    issue_id = p_issue_id 
+    AND project_id = p_project_id;
+
+-- 检查是否成功更新了记录
+IF FOUND THEN
+    RETURN TRUE;
+ELSE
+    -- 可选：记录日志或抛出异常
+    RAISE NOTICE 'Issue with ID % in project % not found.', p_issue_id, p_project_id;
+    RETURN FALSE;
+END IF;
+
+END;
+$$ LANGUAGE plpgsql;
+-- 结束函数定义
+
+-- 添加注释说明
+COMMENT ON FUNCTION update_issue_status(UUID, UUID, VARCHAR, VARCHAR) IS 
+'更新指定问题的状态。
+参数：
+- p_issue_id: 问题ID
+- p_project_id: 项目ID
+- p_status: 新状态（如 "open", "in_progress", "resolved", "closed"）
+- p_resolved_by: 解决者（默认 "system"）
+返回：布尔值，表示更新是否成功。';
+
+-- 示例调用（可选，用于测试）：
+-- SELECT update_issue_status(
+--     '123e4567-e89b-12d3-a456-426614174000', 
+--     '123e4567-e89b-12d3-a456-426614174001',
+--     'resolved',
+--     'john.doe'
+-- );

@@ -1,0 +1,1107 @@
+```python
+"""
+物联网管理平台数据模型
+使用 Pydantic v2 定义所有核心数据模型
+"""
+
+from datetime import datetime, timedelta
+from typing import List, Optional, Dict, Any, Union, Literal
+from enum import Enum
+from pydantic import BaseModel, Field, validator, EmailStr, HttpUrl, IPvAnyAddress
+from pydantic import ConfigDict
+import re
+
+
+# ==================== 枚举类型定义 ====================
+
+class DeviceStatus(str, Enum):
+    """设备状态枚举"""
+    ONLINE = "online"
+    OFFLINE = "offline"
+    DISABLED = "disabled"
+    MAINTENANCE = "maintenance"
+
+
+class DataType(str, Enum):
+    """数据类型枚举"""
+    INTEGER = "integer"
+    FLOAT = "float"
+    STRING = "string"
+    BOOLEAN = "boolean"
+    JSON = "json"
+
+
+class ProtocolType(str, Enum):
+    """通信协议类型"""
+    MQTT = "mqtt"
+    HTTP = "http"
+    COAP = "coap"
+    MODBUS = "modbus"
+
+
+class AlertLevel(str, Enum):
+    """告警级别"""
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+    CRITICAL = "critical"
+
+
+class AlertStatus(str, Enum):
+    """告警状态"""
+    ACTIVE = "active"
+    ACKNOWLEDGED = "acknowledged"
+    RESOLVED = "resolved"
+    SUPPRESSED = "suppressed"
+
+
+class NotificationType(str, Enum):
+    """通知类型"""
+    EMAIL = "email"
+    SMS = "sms"
+    PUSH = "push"
+    WEBHOOK = "webhook"
+
+
+class UserRole(str, Enum):
+    """用户角色"""
+    SUPER_ADMIN = "super_admin"
+    ADMIN = "admin"
+    OPERATOR = "operator"
+    VIEWER = "viewer"
+    DEVICE = "device"
+
+
+class PermissionType(str, Enum):
+    """权限类型"""
+    READ = "read"
+    WRITE = "write"
+    EXECUTE = "execute"
+    MANAGE = "manage"
+
+
+class RuleOperator(str, Enum):
+    """规则运算符"""
+    EQ = "eq"          # 等于
+    NE = "ne"          # 不等于
+    GT = "gt"          # 大于
+    GE = "ge"          # 大于等于
+    LT = "lt"          # 小于
+    LE = "le"          # 小于等于
+    IN = "in"          # 在范围内
+    NOT_IN = "not_in"  # 不在范围内
+    CONTAINS = "contains"  # 包含
+    BETWEEN = "between"    # 在区间内
+
+
+class OTAStatus(str, Enum):
+    """OTA升级状态"""
+    PENDING = "pending"
+    DOWNLOADING = "downloading"
+    VERIFYING = "verifying"
+    UPDATING = "updating"
+    SUCCESS = "success"
+    FAILED = "failed"
+    ROLLBACK = "rollback"
+
+
+# ==================== 基础模型 ====================
+
+class BaseResponse(BaseModel):
+    """基础响应模型"""
+    success: bool = Field(default=True, description="请求是否成功")
+    message: str = Field(default="", description="响应消息")
+    data: Optional[Any] = Field(default=None, description="响应数据")
+    
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TimestampMixin(BaseModel):
+    """时间戳混入类"""
+    created_at: datetime = Field(default_factory=datetime.now, description="创建时间")
+    updated_at: datetime = Field(default_factory=datetime.now, description="更新时间")
+    
+    @validator('updated_at', pre=True, always=True)
+    def update_timestamp(cls, v, values):
+        return datetime.now()
+
+
+class PaginationParams(BaseModel):
+    """分页参数"""
+    page: int = Field(default=1, ge=1, description="页码")
+    page_size: int = Field(default=20, ge=1, le=100, description="每页数量")
+    order_by: Optional[str] = Field(default="created_at", description="排序字段")
+    order_desc: bool = Field(default=True, description="是否降序")
+
+
+# ==================== 用户与权限模型 ====================
+
+class UserBase(BaseModel):
+    """用户基础模型"""
+    username: str = Field(..., min_length=3, max_length=50, description="用户名")
+    email: EmailStr = Field(..., description="邮箱")
+    full_name: Optional[str] = Field(None, max_length=100, description="全名")
+    phone: Optional[str] = Field(None, description="手机号")
+    is_active: bool = Field(default=True, description="是否激活")
+    is_superuser: bool = Field(default=False, description="是否超级用户")
+    
+    @validator('phone')
+    def validate_phone(cls, v):
+        if v and not re.match(r'^\+?1?\d{9,15}$', v):
+            raise ValueError('Invalid phone number format')
+        return v
+
+
+class UserCreate(UserBase):
+    """用户创建模型"""
+    password: str = Field(..., min_length=6, description="密码")
+    role: UserRole = Field(default=UserRole.VIEWER, description="用户角色")
+
+
+class UserUpdate(BaseModel):
+    """用户更新模型"""
+    email: Optional[EmailStr] = None
+    full_name: Optional[str] = None
+    phone: Optional[str] = None
+    is_active: Optional[bool] = None
+    role: Optional[UserRole] = None
+    password: Optional[str] = Field(None, min_length=6)
+
+
+class UserLogin(BaseModel):
+    """用户登录模型"""
+    username: str = Field(..., description="用户名或邮箱")
+    password: str = Field(..., description="密码")
+
+
+class User(UserBase, TimestampMixin):
+    """用户完整模型"""
+    id: str = Field(..., description="用户ID")
+    role: UserRole = Field(..., description="用户角色")
+    last_login: Optional[datetime] = Field(None, description="最后登录时间")
+    
+    model_config = ConfigDict(from_attributes=True)
+
+
+class Permission(BaseModel):
+    """权限模型"""
+    resource: str = Field(..., description="资源标识")
+    permissions: List[PermissionType] = Field(default_factory=list, description="权限列表")
+
+
+class RolePermission(BaseModel):
+    """角色权限模型"""
+    role: UserRole = Field(..., description="角色")
+    permissions: List[Permission] = Field(default_factory=list, description="权限列表")
+
+
+class AuditLog(TimestampMixin):
+    """操作日志模型"""
+    id: str = Field(..., description="日志ID")
+    user_id: str = Field(..., description="用户ID")
+    username: str = Field(..., description="用户名")
+    action: str = Field(..., description="操作类型")
+    resource: str = Field(..., description="操作资源")
+    resource_id: Optional[str] = Field(None, description="资源ID")
+    details: Optional[Dict[str, Any]] = Field(default_factory=dict, description="操作详情")
+    ip_address: Optional[str] = Field(None, description="IP地址")
+    user_agent: Optional[str] = Field(None, description="用户代理")
+    
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ==================== 设备管理模型 ====================
+
+class DeviceBase(BaseModel):
+    """设备基础模型"""
+    device_id: str = Field(..., min_length=1, max_length=100, description="设备唯一标识")
+    name: str = Field(..., min_length=1, max_length=100, description="设备名称")
+    description: Optional[str] = Field(None, max_length=500, description="设备描述")
+    device_type: str = Field(..., min_length=1, max_length=50, description="设备类型")
+    manufacturer: Optional[str] = Field(None, max_length=100, description="制造商")
+    model: Optional[str] = Field(None, max_length=100, description="型号")
+    firmware_version: Optional[str] = Field(None, max_length=50, description="固件版本")
+    hardware_version: Optional[str] = Field(None, max_length=50, description="硬件版本")
+    
+    @validator('device_id')
+    def validate_device_id(cls, v):
+        # 设备ID只能包含字母、数字、下划线、短横线
+        if not re.match(r'^[a-zA-Z0-9_-]+$', v):
+            raise ValueError('Device ID can only contain letters, numbers, underscores and hyphens')
+        return v
+
+
+class DeviceCreate(DeviceBase):
+    """设备创建模型"""
+    group_id: Optional[str] = Field(None, description="设备分组ID")
+    protocol: ProtocolType = Field(default=ProtocolType.MQTT, description="通信协议")
+    connection_params: Optional[Dict[str, Any]] = Field(
+        default_factory=dict, 
+        description="连接参数"
+    )
+    metadata: Optional[Dict[str, Any]] = Field(
+        default_factory=dict, 
+        description="设备元数据"
+    )
+
+
+class DeviceUpdate(BaseModel):
+    """设备更新模型"""
+    name:
+
+name: Optional[str] = Field(
+        None,
+        min_length=1,
+        max_length=100,
+        description="设备名称"
+    )
+    status: Optional[DeviceStatus] = Field(
+        None,
+        description="设备状态"
+    )
+    metadata: Optional[Dict[str, Any]] = Field(
+        None,
+        description="设备元数据"
+    )
+
+    class Config:
+        """Pydantic 配置"""
+        json_schema_extra = {
+            "example": {
+                "name": "更新后的设备名称",
+                "status": "active",
+                "metadata": {
+                    "location": "实验室B",
+                    "firmware_version": "2.1.0"
+                }
+            }
+        }
+
+
+class DeviceResponse(DeviceBase):
+    """设备响应模型"""
+    id: str = Field(
+        ...,
+        description="设备唯一标识符"
+    )
+    created_at: datetime = Field(
+        ...,
+        description="创建时间"
+    )
+    updated_at: datetime = Field(
+        ...,
+        description="更新时间"
+    )
+
+    class Config:
+        """Pydantic 配置"""
+        from_attributes = True
+        json_schema_extra = {
+            "example": {
+                "id": "dev_1234567890",
+                "name": "温度传感器",
+                "status": "active",
+                "metadata": {
+                    "location": "实验室A",
+                    "firmware_version": "2.0.0"
+                },
+                "created_at": "2024-01-15T10:30:00Z",
+                "updated_at": "2024-01-15T10:30:00Z"
+            }
+        }
+
+
+class DeviceListResponse(BaseModel):
+    """设备列表响应模型"""
+    devices: List[DeviceResponse] = Field(
+        ...,
+        description="设备列表"
+    )
+    total: int = Field(
+        ...,
+        description="设备总数"
+    )
+    page: int = Field(
+        ...,
+        description="当前页码"
+    )
+    page_size: int = Field(
+        ...,
+        description="每页数量"
+    )
+
+    class Config:
+        """Pydantic 配置"""
+        json_schema_extra = {
+            "example": {
+                "devices": [
+                    {
+                        "id": "dev_1234567890",
+                        "name": "温度传感器",
+                        "status": "active",
+                        "metadata": {
+                            "location": "实验室A",
+                            "firmware_version": "2.0.0"
+                        },
+                        "created_at": "2024-01-15T10:30:00Z",
+                        "updated_at": "2024-01-15T10:30:00Z"
+                    }
+                ],
+                "total": 1,
+                "page": 1,
+                "page_size": 10
+            }
+        }
+
+
+# 设备查询参数模型
+class DeviceQueryParams(BaseModel):
+    """设备查询参数模型"""
+    name: Optional[str] = Field(
+        None,
+        description="设备名称（模糊查询）"
+    )
+    status: Optional[DeviceStatus] = Field(
+        None,
+        description="设备状态"
+    )
+    page: int = Field(
+        1,
+        ge=1,
+        description="页码，从1开始"
+    )
+    page_size: int = Field(
+        10,
+        ge=1,
+        le=100,
+        description="每页数量，最大100"
+    )
+
+    class Config:
+        """Pydantic 配置"""
+        json_schema_extra = {
+            "example": {
+                "name": "传感器",
+                "status": "active",
+                "page": 1,
+                "page_size": 10
+            }
+        }
+
+
+# 设备批量操作模型
+class DeviceBatchUpdate(BaseModel):
+    """设备批量更新模型"""
+    device_ids: List[str] = Field(
+        ...,
+        min_items=1,
+        description="设备ID列表"
+    )
+    status: Optional[DeviceStatus] = Field(
+        None,
+        description="要更新的设备状态"
+    )
+    metadata_update: Optional[Dict[str, Any]] = Field(
+        None,
+        description="要更新的元数据"
+    )
+
+    class Config:
+        """Pydantic 配置"""
+        json_schema_extra = {
+            "example": {
+                "device_ids": ["dev_1234567890", "dev_0987654321"],
+                "status": "inactive",
+                "metadata_update": {
+                    "maintenance_required": True
+                }
+            }
+        }
+
+
+class DeviceBatchDelete(BaseModel):
+    """设备批量删除模型"""
+    device_ids: List[str] = Field(
+        ...,
+        min_items=1,
+        description="设备ID列表"
+    )
+
+    class Config:
+        """Pydantic 配置"""
+        json_schema_extra = {
+            "example": {
+                "device_ids": ["dev_1234567890", "dev_0987654321"]
+            }
+        }
+
+
+# 设备统计模型
+class DeviceStats(BaseModel):
+    """设备统计模型"""
+    total_devices: int = Field(
+        ...,
+        description="设备总数"
+    )
+    active_devices: int = Field(
+        ...,
+        description="活跃设备数"
+    )
+    inactive_devices: int = Field(
+        ...,
+        description="非活跃设备数"
+    )
+    offline_devices: int = Field(
+        ...,
+        description="离线设备数"
+    )
+    by_status: Dict[DeviceStatus, int] = Field(
+        ...,
+        description="按状态统计的设备数"
+    )
+
+    class Config:
+        """Pydantic 配置"""
+        json_schema_extra = {
+            "example": {
+                "total_devices": 150,
+                "active_devices": 120,
+                "inactive_devices": 20,
+                "offline_devices": 10,
+                "by_status": {
+                    "active": 120,
+                    "inactive": 20,
+                    "offline": 10
+                }
+            }
+        }
+
+```python
+    },
+    "device_status": {
+        "online": 150,
+        "inactive": 20,
+        "offline": 10
+    }
+}
+
+# 继续定义数据模型
+class DeviceStatus(BaseModel):
+    """设备状态统计模型"""
+    online: int = Field(ge=0, description="在线设备数量")
+    inactive: int = Field(ge=0, description="不活跃设备数量")
+    offline: int = Field(ge=0, description="离线设备数量")
+    
+    @model_validator(mode='after')
+    def validate_total_devices(self) -> 'DeviceStatus':
+        """验证设备总数合理性"""
+        total = self.online + self.inactive + self.offline
+        if total > 10000:
+            raise ValueError(f"设备总数{total}超过系统上限10000")
+        return self
+
+class SystemMetrics(BaseModel):
+    """系统综合指标模型"""
+    cpu_usage: CpuUsage
+    memory_usage: MemoryUsage
+    network_traffic: NetworkTraffic
+    disk_io: DiskIO
+    device_status: DeviceStatus
+    
+    @computed_field
+    @property
+    def overall_health_score(self) -> float:
+        """计算系统健康综合评分"""
+        weights = {
+            'cpu': 0.3,
+            'memory': 0.25,
+            'network': 0.2,
+            'disk': 0.15,
+            'devices': 0.1
+        }
+        
+        # CPU评分（越低越好）
+        cpu_score = 100 - self.cpu_usage.percentage
+        
+        # 内存评分（越低越好）
+        memory_score = 100 - self.memory_usage.percentage
+        
+        # 网络评分（基于延迟和错误率）
+        network_score = 100 - (
+            self.network_traffic.avg_latency_ms / 10 + 
+            self.network_traffic.error_rate * 100
+        )
+        
+        # 磁盘评分（基于IO等待时间）
+        disk_score = 100 - min(self.disk_io.avg_wait_time_ms, 100)
+        
+        # 设备评分（在线率）
+        total_devices = (
+            self.device_status.online + 
+            self.device_status.inactive + 
+            self.device_status.offline
+        )
+        device_score = (
+            self.device_status.online / total_devices * 100 
+            if total_devices > 0 else 100
+        )
+        
+        # 加权计算总分
+        total_score = (
+            cpu_score * weights['cpu'] +
+            memory_score * weights['memory'] +
+            network_score * weights['network'] +
+            disk_score * weights['disk'] +
+            device_score * weights['devices']
+        )
+        
+        return round(total_score, 2)
+
+# 使用示例
+if __name__ == "__main__":
+    # 解析示例数据
+    metrics_data = {
+        "cpu_usage": {
+            "percentage": 45.5,
+            "cores": [30.1, 60.2, 45.3, 55.4],
+            "temperature_c": 65.0
+        },
+        "memory_usage": {
+            "total_gb": 32.0,
+            "used_gb": 16.5,
+            "cached_gb": 4.2,
+            "swap_used_gb": 1.0
+        },
+        "network_traffic": {
+            "incoming_mbps": 125.5,
+            "outgoing_mbps": 85.2,
+            "packets_per_second": 15000,
+            "error_rate": 0.001,
+            "avg_latency_ms": 25.5
+        },
+        "disk_io": {
+            "read_mbps": 45.2,
+            "write_mbps": 32.1,
+            "iops": 1500,
+            "avg_wait_time_ms": 12.3
+        },
+        "device_status": {
+            "online": 150,
+            "inactive": 20,
+            "offline": 10
+        }
+    }
+    
+    try:
+        # 创建系统指标实例
+        system_metrics = SystemMetrics(**metrics_data)
+        
+        # 输出验证结果
+        print("✅ 数据验证通过")
+        print(f"系统健康评分: {system_metrics.overall_health_score}")
+        
+        # 输出详细指标
+        print(f"\n📊 CPU使用率: {system_metrics.cpu_usage.percentage}%")
+        print(f"💾 内存使用率: {system_metrics.memory_usage.percentage}%")
+        print(f"🌐 网络延迟: {system_metrics.network_traffic.avg_latency_ms}ms")
+        print(f"💿 磁盘IO等待: {system_metrics.disk_io.avg_wait_time_ms}ms")
+        print(f"📱 设备在线率: {system_metrics.device_status.online / 180 * 100:.1f}%")
+        
+        # 转换为JSON
+        metrics_json = system_metrics.model_dump_json(indent=2)
+        print(f"\n📄 JSON格式:\n{metrics_json}")
+        
+    except ValidationError as e:
+        print(f"❌ 数据验证失败: {e}")
+    except ValueError as e:
+        print(f"❌ 业务逻辑错误: {e}")
+
+# 扩展功能：监控告警规则
+class AlertRule(BaseModel):
+    """监控告警规则模型"""
+    metric_type: Literal["cpu", "memory", "network", "disk", "devices"]
+    threshold: float
+    operator: Literal[">", "<", ">=", "<=", "=="]
+    severity: Literal["info", "warning", "critical"]
+    duration_seconds: int = Field(ge=0, le=3600)
+    
+    def check_alert(self, metrics: SystemMetrics) -> bool:
+        """检查是否触发告警"""
+        value = self._get_metric_value(metrics)
+        
+        # 根据操作符判断
+        if self.operator == ">":
+            return value > self.threshold
+        elif self.operator == "<":
+            return value < self.threshold
+        elif self.operator == ">=":
+            return value >= self.threshold
+        elif self.operator == "<=":
+            return value <= self.threshold
+        elif self.operator == "==":
+            return abs(value - self.threshold) < 0.001
+        
+        return False
+    
+    def _get_metric_value(self, metrics: SystemMetrics) -> float:
+        """获取指标值"""
+        if self.metric_type == "cpu":
+            return metrics.cpu_usage.percentage
+        elif self.metric_type == "memory":
+            return metrics.memory_usage.percentage
+        elif self.metric_type == "network":
+            return metrics.network_traffic.avg_latency_ms
+        elif self.metric_type == "disk":
+            return metrics.disk_io.avg_wait_time_ms
+        elif self.metric_type == "devices":
+            total = (
+                metrics.device_status.online + 
+                metrics.device_status.inactive + 
+                metrics.device_status.offline
+            )
+            return metrics.device_status.online / total * 100 if total > 0 else 100
+
+# 告警系统示例
+alert_rules = [
+    AlertRule(
+        metric_type="cpu",
+        threshold=80.0,
+        operator=">",
+        severity="warning",
+        duration_seconds=300
+    ),
+    AlertRule(
+        metric_type="memory",
+        threshold=90.0,
+        operator=">",
+        severity="critical",
+        duration_seconds=60
+    )
+]
+
+print("\n🔔 告警规则检查:")
+for rule in alert_rules:
+    if rule.check_alert(system_metrics):
+        print(f"⚠️  触发告警: {rule.metric_type} {rule.operator} {rule.threshold}")
+
+```python
+    def _check_alert(self, system_metrics):
+        """检查系统指标是否触发告警规则"""
+        for rule in self.rules:
+            metric_value = system_metrics.get(rule.metric_type)
+            if metric_value is None:
+                continue
+                
+            # 根据操作符检查阈值
+            triggered = False
+            if rule.operator == ">":
+                triggered = metric_value > rule.threshold
+            elif rule.operator == ">=":
+                triggered = metric_value >= rule.threshold
+            elif rule.operator == "<":
+                triggered = metric_value < rule.threshold
+            elif rule.operator == "<=":
+                triggered = metric_value <= rule.threshold
+            elif rule.operator == "==":
+                triggered = metric_value == rule.threshold
+            elif rule.operator == "!=":
+                triggered = metric_value != rule.threshold
+            
+            if triggered:
+                self._trigger_alert(rule, metric_value)
+    
+    def _trigger_alert(self, rule, current_value):
+        """触发告警并记录"""
+        alert = Alert(
+            rule_id=rule.id,
+            metric_type=rule.metric_type,
+            threshold=rule.threshold,
+            current_value=current_value,
+            operator=rule.operator,
+            timestamp=datetime.now(),
+            severity=rule.severity
+        )
+        
+        # 添加到告警历史
+        self.alert_history.append(alert)
+        
+        # 打印告警信息
+        print(f"⚠️  触发告警: {rule.metric_type} {rule.operator} {rule.threshold}")
+        print(f"   当前值: {current_value}, 严重程度: {rule.severity}")
+        print(f"   时间: {alert.timestamp.strftime('%Y-%m-%d %H:%M:%S')}")
+        print("-" * 50)
+        
+        # 可以在这里添加邮件、短信等通知逻辑
+        if self.notification_handler:
+            self.notification_handler.send_alert(alert)
+    
+    def get_recent_alerts(self, limit: int = 10) -> List[Alert]:
+        """获取最近的告警记录"""
+        return sorted(
+            self.alert_history, 
+            key=lambda x: x.timestamp, 
+            reverse=True
+        )[:limit]
+    
+    def get_alerts_by_severity(self, severity: str) -> List[Alert]:
+        """按严重程度筛选告警"""
+        return [
+            alert for alert in self.alert_history 
+            if alert.severity == severity
+        ]
+    
+    def clear_old_alerts(self, days: int = 7):
+        """清理指定天数前的告警记录"""
+        cutoff_time = datetime.now() - timedelta(days=days)
+        self.alert_history = [
+            alert for alert in self.alert_history 
+            if alert.timestamp > cutoff_time
+        ]
+
+
+class NotificationHandler:
+    """告警通知处理器"""
+    
+    def __init__(self, config: Dict[str, Any]):
+        self.config = config
+        self.email_enabled = config.get("email_enabled", False)
+        self.sms_enabled = config.get("sms_enabled", False)
+        self.webhook_enabled = config.get("webhook_enabled", False)
+        
+        if self.email_enabled:
+            self.email_config = config.get("email", {})
+        if self.sms_enabled:
+            self.sms_config = config.get("sms", {})
+        if self.webhook_enabled:
+            self.webhook_config = config.get("webhook", {})
+    
+    def send_alert(self, alert: Alert):
+        """发送告警通知"""
+        message = self._format_alert_message(alert)
+        
+        if self.email_enabled:
+            self._send_email(message)
+        if self.sms_enabled:
+            self._send_sms(message)
+        if self.webhook_enabled:
+            self._send_webhook(alert)
+    
+    def _format_alert_message(self, alert: Alert) -> str:
+        """格式化告警消息"""
+        return (
+            f"【系统告警】\n"
+            f"指标类型: {alert.metric_type}\n"
+            f"触发条件: {alert.current_value} {alert.operator} {alert.threshold}\n"
+            f"严重程度: {alert.severity}\n"
+            f"发生时间: {alert.timestamp.strftime('%Y-%m-%d %H:%M:%S')}"
+        )
+    
+    def _send_email(self, message: str):
+        """发送邮件通知（示例实现）"""
+        # 这里可以实现具体的邮件发送逻辑
+        print(f"📧 发送邮件告警: {message[:50]}...")
+    
+    def _send_sms(self, message: str):
+        """发送短信通知（示例实现）"""
+        # 这里可以实现具体的短信发送逻辑
+        print(f"📱 发送短信告警: {message[:50]}...")
+    
+    def _send_webhook(self, alert: Alert):
+        """发送Webhook通知（示例实现）"""
+        # 这里可以实现具体的Webhook发送逻辑
+        print(f"🌐 发送Webhook告警: {alert.metric_type}")
+
+
+# 使用示例
+def main():
+    # 创建告警规则
+    rules = [
+        AlertRule(
+            id="cpu_high",
+            metric_type="cpu_usage",
+            operator=">",
+            threshold=80.0,
+            severity="high",
+            description="CPU使用率过高"
+        ),
+        AlertRule(
+            id="memory_low",
+            metric_type="memory_available",
+            operator="<",
+            threshold=1024,  # MB
+            severity="medium",
+            description="可用内存过低"
+        ),
+        AlertRule(
+            id="disk_full",
+            metric_type="disk_usage",
+            operator=">=",
+            threshold=90.0,
+            severity="high",
+            description="磁盘使用率过高"
+        )
+    ]
+    
+    # 创建通知配置
+    notification_config = {
+        "email_enabled": True,
+        "sms_enabled": False,
+        "webhook_enabled": True,
+        "email": {
+            "smtp_server": "smtp.example.com",
+            "port": 587,
+            "username": "alerts@example.com",
+            "password": "password"
+        },
+        "webhook": {
+            "url": "https://api.example.com/alerts",
+            "headers": {"Content-Type": "application/json"}
+        }
+    }
+    
+    # 创建告警管理器
+    alert_manager = AlertManager(
+        rules=rules,
+        notification_config=notification_config
+    )
+    
+    # 模拟系统指标
+    test_metrics = [
+        {"cpu_usage": 75.0, "memory_available": 2048, "disk_usage": 85.0},
+        {"cpu_usage": 85.0, "memory_available": 512, "disk_usage": 92.0},
+        {"cpu_usage": 65.0, "memory_available": 4096, "disk_usage": 88.0}
+    ]
+    
+    # 测试告警检查
+    print("开始监控系统指标...")
+    for i, metrics in enumerate(test_metrics, 1):
+        print(f"\n第{i}次检查 - 系统指标: {metrics}")
+        alert_manager.check_system_metrics(metrics)
+    
+    # 查看告警记录
+    print(f"\n{'='*50}")
+    print("告警历史记录:")
+    recent_alerts = alert_manager.get_recent_alerts()
+    for alert in recent_alerts:
+        print(f"  - {alert.metric_type}: {alert.current_value} {alert.operator} {alert.threshold}")
+    
+    # 按严重程度筛选
+    print(f"\n高严重程度告警:")
+    high_alerts = alert_manager.get_alerts_by_severity("high")
+    for alert in high_alerts:
+        print(f"  - {alert.metric_type} ({alert.timestamp.strftime('%H:%M:%S')})")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+```python
+# 继续生成 Alert 相关的模型和功能
+
+class AlertResponse(BaseModel):
+    """告警响应模型"""
+    success: bool
+    alert_id: str
+    message: str
+    timestamp: datetime = Field(default_factory=datetime.now)
+    
+    class Config:
+        json_encoders = {
+            datetime: lambda dt: dt.isoformat()
+        }
+
+
+class AlertSummary(BaseModel):
+    """告警摘要统计"""
+    total_alerts: int
+    critical_count: int = 0
+    warning_count: int = 0
+    info_count: int = 0
+    unresolved_count: int = 0
+    recent_alerts: List[Alert] = []
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "total_alerts": self.total_alerts,
+            "critical_count": self.critical_count,
+            "warning_count": self.warning_count,
+            "info_count": self.info_count,
+            "unresolved_count": self.unresolved_count,
+            "recent_alert_count": len(self.recent_alerts)
+        }
+
+
+class AlertManager:
+    """告警管理器"""
+    
+    def __init__(self):
+        self._alerts: Dict[str, Alert] = {}
+        self._alert_history: List[Alert] = []
+        self._max_history_size = 1000
+        
+    def add_alert(self, alert: Alert) -> AlertResponse:
+        """添加新告警"""
+        if alert.alert_id in self._alerts:
+            return AlertResponse(
+                success=False,
+                alert_id=alert.alert_id,
+                message=f"Alert {alert.alert_id} already exists"
+            )
+        
+        self._alerts[alert.alert_id] = alert
+        self._alert_history.append(alert)
+        
+        # 保持历史记录大小
+        if len(self._alert_history) > self._max_history_size:
+            self._alert_history = self._alert_history[-self._max_history_size:]
+        
+        return AlertResponse(
+            success=True,
+            alert_id=alert.alert_id,
+            message=f"Alert {alert.alert_id} added successfully"
+        )
+    
+    def resolve_alert(self, alert_id: str, resolution_notes: str = "") -> AlertResponse:
+        """解决告警"""
+        if alert_id not in self._alerts:
+            return AlertResponse(
+                success=False,
+                alert_id=alert_id,
+                message=f"Alert {alert_id} not found"
+            )
+        
+        alert = self._alerts[alert_id]
+        alert.status = AlertStatus.RESOLVED
+        alert.resolution_notes = resolution_notes
+        alert.resolved_at = datetime.now()
+        
+        return AlertResponse(
+            success=True,
+            alert_id=alert_id,
+            message=f"Alert {alert_id} resolved"
+        )
+    
+    def get_alert(self, alert_id: str) -> Optional[Alert]:
+        """获取告警详情"""
+        return self._alerts.get(alert_id)
+    
+    def get_active_alerts(self) -> List[Alert]:
+        """获取活跃告警"""
+        return [
+            alert for alert in self._alerts.values()
+            if alert.status == AlertStatus.ACTIVE
+        ]
+    
+    def get_alerts_by_severity(self, severity: AlertSeverity) -> List[Alert]:
+        """按严重程度获取告警"""
+        return [
+            alert for alert in self._alerts.values()
+            if alert.severity == severity
+        ]
+    
+    def get_alert_summary(self) -> AlertSummary:
+        """获取告警摘要"""
+        alerts = list(self._alerts.values())
+        recent_alerts = sorted(
+            self._alert_history[-10:],
+            key=lambda x: x.timestamp,
+            reverse=True
+        )
+        
+        return AlertSummary(
+            total_alerts=len(alerts),
+            critical_count=len([a for a in alerts if a.severity == AlertSeverity.CRITICAL]),
+            warning_count=len([a for a in alerts if a.severity == AlertSeverity.WARNING]),
+            info_count=len([a for a in alerts if a.severity == AlertSeverity.INFO]),
+            unresolved_count=len([a for a in alerts if a.status == AlertStatus.ACTIVE]),
+            recent_alerts=recent_alerts
+        )
+    
+    def clear_resolved_alerts(self, older_than_hours: int = 24) -> int:
+        """清理已解决的告警"""
+        current_time = datetime.now()
+        alerts_to_remove = []
+        
+        for alert_id, alert in self._alerts.items():
+            if alert.status == AlertStatus.RESOLVED:
+                if alert.resolved_at:
+                    time_diff = current_time - alert.resolved_at
+                    if time_diff.total_seconds() > older_than_hours * 3600:
+                        alerts_to_remove.append(alert_id)
+        
+        for alert_id in alerts_to_remove:
+            del self._alerts[alert_id]
+        
+        return len(alerts_to_remove)
+
+
+# 使用示例
+def demonstrate_alert_system():
+    """演示告警系统功能"""
+    manager = AlertManager()
+    
+    # 创建一些测试告警
+    test_alerts = [
+        Alert(
+            alert_id="alert_001",
+            metric_name="cpu_usage",
+            metric_value=95.5,
+            threshold=90.0,
+            severity=AlertSeverity.CRITICAL,
+            source="server-01",
+            description="CPU usage exceeded critical threshold"
+        ),
+        Alert(
+            alert_id="alert_002",
+            metric_name="memory_usage",
+            metric_value=85.2,
+            threshold=80.0,
+            severity=AlertSeverity.WARNING,
+            source="server-02",
+            description="Memory usage above warning level"
+        ),
+        Alert(
+            alert_id="alert_003",
+            metric_name="disk_usage",
+            metric_value=70.1,
+            threshold=75.0,
+            severity=AlertSeverity.INFO,
+            source="server-03",
+            description="Disk usage approaching threshold"
+        )
+    ]
+    
+    # 添加告警
+    for alert in test_alerts:
+        response = manager.add_alert(alert)
+        print(f"Added alert: {response.message}")
+    
+    # 获取摘要
+    summary = manager.get_alert_summary()
+    print(f"\nAlert Summary:")
+    print(f"Total alerts: {summary.total_alerts}")
+    print(f"Critical: {summary.critical_count}")
+    print(f"Warning: {summary.warning_count}")
+    print(f"Info: {summary.info_count}")
+    print(f"Unresolved: {summary.unresolved_count}")
+    
+    # 解决一个告警
+    resolution_response = manager.resolve_alert(
+        "alert_002",
+        "Memory usage optimized"
+    )
+    print(f"\nResolution: {resolution_response.message}")
+    
+    # 获取活跃告警
+    active_alerts = manager.get_active_alerts()
+    print(f"\nActive alerts: {len(active_alerts)}")
+    
+    # 清理已解决的告警
+    cleared_count = manager.clear_resolved_alerts()
+    print(f"\nCleared {cleared_count} resolved alerts")
+
+
+if __name__ == "__main__":
+    demonstrate_alert_system()
+```

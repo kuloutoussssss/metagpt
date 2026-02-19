@@ -1,0 +1,1288 @@
+```python
+from fastapi import FastAPI, HTTPException, Depends, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
+from typing import List, Optional, Dict, Any
+from datetime import datetime, date, timedelta
+from enum import Enum
+import logging
+import uuid
+import json
+from collections import defaultdict
+
+# 配置日志
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+# 创建FastAPI应用
+app = FastAPI(
+    title="任务管理系统 API",
+    description="一个完整的任务管理解决方案",
+    version="1.0.0"
+)
+
+# 添加CORS中间件
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 认证相关
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+
+# 枚举定义
+class TaskStatus(str, Enum):
+    TODO = "待办"
+    IN_PROGRESS = "进行中"
+    COMPLETED = "已完成"
+
+class Priority(str, Enum):
+    HIGH = "高"
+    MEDIUM = "中"
+    LOW = "低"
+
+# 数据模型
+class User(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    username: str
+    email: str
+    full_name: Optional[str] = None
+    is_active: bool = True
+    created_at: datetime = Field(default_factory=datetime.now)
+
+class UserCreate(BaseModel):
+    username: str
+    email: str
+    password: str
+    full_name: Optional[str] = None
+
+class UserInDB(User):
+    hashed_password: str
+
+class TaskBase(BaseModel):
+    title: str
+    description: Optional[str] = None
+    status: TaskStatus = TaskStatus.TODO
+    priority: Priority = Priority.MEDIUM
+    due_date: Optional[date] = None
+    tags: List[str] = []
+    assignee_id: Optional[str] = None
+    created_by: str
+
+class TaskCreate(TaskBase):
+    pass
+
+class TaskUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    status: Optional[TaskStatus] = None
+    priority: Optional[Priority] = None
+    due_date: Optional[date] = None
+    tags: Optional[List[str]] = None
+    assignee_id: Optional[str] = None
+
+class Task(TaskBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    created_at: datetime = Field(default_factory=datetime.now)
+    updated_at: datetime = Field(default_factory=datetime.now)
+    completed_at: Optional[datetime] = None
+
+class CommentBase(BaseModel):
+    task_id: str
+    content: str
+    mentions: List[str] = []
+
+class CommentCreate(CommentBase):
+    pass
+
+class Comment(CommentBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    created_by: str
+    created_at: datetime = Field(default_factory=datetime.now)
+
+class Statistics(BaseModel):
+    total_tasks: int
+    completed_tasks: int
+    pending_tasks: int
+    overdue_tasks: int
+    tasks_by_status: Dict[str, int]
+    tasks_by_priority: Dict[str, int]
+    tasks_by_assignee: Dict[str, int]
+    completion_rate: float
+
+# 内存数据库（实际项目中应使用真实数据库）
+class Database:
+    def __init__(self):
+        self.users: Dict[str, UserInDB] = {}
+        self.tasks: Dict[str, Task] = {}
+        self.comments: Dict[str, Comment] = {}
+        
+        # 创建一些初始数据
+        self._create_initial_data()
+    
+    def _create_initial_data(self):
+        # 创建初始用户
+        admin_user = UserInDB(
+            id="1",
+            username="admin",
+            email="admin@example.com",
+            full_name="系统管理员",
+            hashed_password="hashed_password_here"  # 实际中应该使用密码哈希
+        )
+        self.users[admin_user.id] = admin_user
+        
+        # 创建一些示例任务
+        sample_task = Task(
+            id="1",
+            title="初始化项目",
+            description="设置项目基础架构",
+            status=TaskStatus.COMPLETED,
+            priority=Priority.HIGH,
+            created_by="1",
+            assignee_id="1",
+            tags=["开发", "重要"]
+        )
+        self.tasks[sample_task.id] = sample_task
+
+db = Database()
+
+# 依赖项
+def get_current_user(token: str = Depends(oauth2_scheme)):
+    # 简化版认证，实际项目中应验证JWT token
+    user_id = token  # 这里简化处理，实际应该解码token
+    if user_id not in db.users:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="无效的认证信息"
+        )
+    return db.users[user_id]
+
+# 辅助函数
+def calculate_task_statistics(user_id: Optional[str] = None) -> Statistics:
+    tasks = list(db.tasks.values())
+    
+    if user_id:
+        tasks = [t for t in tasks if t.assignee_id == user_id]
+    
+    total_tasks = len(tasks)
+    completed_tasks = len([t for t in tasks if t.status == TaskStatus.COMPLETED])
+    pending_tasks = len([t for t in tasks if t.status != TaskStatus.COMPLETED])
+    
+    today = date.today()
+    overdue_tasks = len([t for t in tasks 
+                        if t.due_date and t.due_date < today and t.status != TaskStatus.COMPLETED])
+    
+    tasks_by_status = defaultdict(int)
+    tasks_by_priority = defaultdict(int)
+    tasks_by_assignee = defaultdict(int)
+    
+    for task in tasks:
+        tasks_by_status[task.status.value] += 1
+        tasks_by_priority[task.priority.value] += 1
+        if task.assignee_id:
+            assignee_name = db.users.get(task.assignee_id, UserInDB(full_name="未知用户")).full_name
+            tasks_by_assignee[assignee_name] += 1
+    
+    completion_rate = (completed_tasks / total_tasks * 100) if total_tasks > 0 else 0
+    
+    return Statistics(
+        total_tasks=total_tasks,
+        completed_tasks=completed_tasks,
+        pending_tasks=pending_tasks,
+        overdue_tasks=overdue_tasks,
+        tasks_by_status=dict(tasks_by_status),
+        tasks_by_priority=dict(tasks_by_priority),
+        tasks_by_assignee=dict(tasks_by_assignee),
+        completion_rate=round(completion_rate, 2)
+    )
+
+# 路由定义
+@app.post("/token")
+async def login(form_data: OAuth2PasswordRequestForm = Depends()):
+    # 简化版登录，实际项目中应验证密码哈希
+    user = None
+    for u in db.users.values():
+        if u.username == form_data.username:
+            user = u
+            break
+    
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="用户名或密码错误"
+        )
+    
+    # 返回用户ID作为token（简化处理）
+    return {"access_token": user.id, "token_type": "bearer"}
+
+@app.post("/users/", response_model=User)
+async def create_user(user: UserCreate):
+    # 检查用户名是否已存在
+    for existing_user in db.users.values():
+        if existing_user.username == user.username:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="用户名已存在"
+            )
+    
+    new_user = UserInDB(
+        **user.dict(),
+        hashed_password=user.password  # 实际中应该哈希密码
+    )
+    db.users[new_user.id] = new_user
+    logger.info(f"创建新用户: {new_user.username}")
+    return new_user
+
+@app.get("/users/me", response_model=User)
+async def read_users_me(current_user: User = Depends(get_current_user)):
+    return current_user
+
+@app.get("/users/", response_model=List[User])
+async def get_users():
+    return list(db.users.values())
+
+# 任务相关路由
+@app.post("/tasks/", response_model=Task)
+async def create_task(task: TaskCreate, current_user: User = Depends(get_current_user)):
+    new_task = Task(**task.dict())
+    db.tasks[new_task.id] = new_task
+    logger.info(f"创建新任务: {new_task.title} (ID: {new_task.id})")
+    return new_task
+
+@app.get("/tasks/", response_model=List[Task])
+async def get_tasks(
+    status: Optional
+
+```go
+package main
+
+import (
+    "context"
+    "encoding/json"
+    "fmt"
+    "log"
+    "net/http"
+    "strconv"
+    "time"
+
+    "github.com/gin-gonic/gin"
+    "github.com/go-redis/redis/v8"
+    "github.com/google/uuid"
+    "gorm.io/driver/sqlite"
+    "gorm.io/gorm"
+)
+
+// Task 模型定义
+type Task struct {
+    ID        string    `json:"id" gorm:"primaryKey"`
+    Title     string    `json:"title" binding:"required"`
+    Description string  `json:"description"`
+    Status    string    `json:"status" gorm:"default:'pending'"`
+    CreatedAt time.Time `json:"created_at"`
+    UpdatedAt time.Time `json:"updated_at"`
+}
+
+// 数据库和Redis客户端
+var db *gorm.DB
+var rdb *redis.Client
+var ctx = context.Background()
+
+// 初始化数据库和Redis
+func init() {
+    // 初始化SQLite数据库
+    var err error
+    db, err = gorm.Open(sqlite.Open("tasks.db"), &gorm.Config{})
+    if err != nil {
+        log.Fatal("Failed to connect to database:", err)
+    }
+    
+    // 自动迁移Task模型
+    db.AutoMigrate(&Task{})
+    
+    // 初始化Redis客户端
+    rdb = redis.NewClient(&redis.Options{
+        Addr: "localhost:6379",
+        Password: "", // 无密码
+        DB: 0,        // 默认DB
+    })
+    
+    // 测试Redis连接
+    _, err = rdb.Ping(ctx).Result()
+    if err != nil {
+        log.Println("Warning: Redis connection failed:", err)
+    }
+}
+
+// 创建新任务
+func createTask(c *gin.Context) {
+    var task Task
+    if err := c.ShouldBindJSON(&task); err != nil {
+        c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+        return
+    }
+    
+    // 生成UUID
+    task.ID = uuid.New().String()
+    task.CreatedAt = time.Now()
+    task.UpdatedAt = time.Now()
+    
+    // 保存到数据库
+    if err := db.Create(&task).Error; err != nil {
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create task"})
+        return
+    }
+    
+    // 缓存到Redis（设置30分钟过期）
+    taskJSON, _ := json.Marshal(task)
+    rdb.Set(ctx, "task:"+task.ID, taskJSON, 30*time.Minute)
+    
+    c.JSON(http.StatusCreated, task)
+}
+
+// 获取任务列表（支持状态过滤）
+func getTasks(c *gin.Context) {
+    status := c.Query("status")
+    
+    var tasks []Task
+    query := db
+    
+    // 如果提供了状态参数，则进行过滤
+    if status != "" {
+        query = query.Where("status = ?", status)
+    }
+    
+    // 按创建时间倒序排列
+    if err := query.Order("created_at desc").Find(&tasks).Error; err != nil {
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch tasks"})
+        return
+    }
+    
+    c.JSON(http.StatusOK, tasks)
+}
+
+// 获取单个任务（优先从Redis缓存读取）
+func getTask(c *gin.Context) {
+    id := c.Param("id")
+    
+    // 先尝试从Redis获取
+    cachedTask, err := rdb.Get(ctx, "task:"+id).Result()
+    if err == nil {
+        var task Task
+        json.Unmarshal([]byte(cachedTask), &task)
+        c.JSON(http.StatusOK, task)
+        return
+    }
+    
+    // Redis中没有，从数据库获取
+    var task Task
+    if err := db.First(&task, "id = ?", id).Error; err != nil {
+        c.JSON(http.StatusNotFound, gin.H{"error": "Task not found"})
+        return
+    }
+    
+    // 缓存到Redis
+    taskJSON, _ := json.Marshal(task)
+    rdb.Set(ctx, "task:"+id, taskJSON, 30*time.Minute)
+    
+    c.JSON(http.StatusOK, task)
+}
+
+// 更新任务
+func updateTask(c *gin.Context) {
+    id := c.Param("id")
+    
+    var task Task
+    if err := db.First(&task, "id = ?", id).Error; err != nil {
+        c.JSON(http.StatusNotFound, gin.H{"error": "Task not found"})
+        return
+    }
+    
+    var updateData map[string]interface{}
+    if err := c.ShouldBindJSON(&updateData); err != nil {
+        c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+        return
+    }
+    
+    // 更新任务
+    updateData["updated_at"] = time.Now()
+    if err := db.Model(&task).Updates(updateData).Error; err != nil {
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update task"})
+        return
+    }
+    
+    // 更新Redis缓存
+    db.First(&task, "id = ?", id)
+    taskJSON, _ := json.Marshal(task)
+    rdb.Set(ctx, "task:"+id, taskJSON, 30*time.Minute)
+    
+    c.JSON(http.StatusOK, task)
+}
+
+// 删除任务
+func deleteTask(c *gin.Context) {
+    id := c.Param("id")
+    
+    // 从数据库删除
+    result := db.Delete(&Task{}, "id = ?", id)
+    if result.RowsAffected == 0 {
+        c.JSON(http.StatusNotFound, gin.H{"error": "Task not found"})
+        return
+    }
+    
+    // 从Redis删除缓存
+    rdb.Del(ctx, "task:"+id)
+    
+    c.JSON(http.StatusOK, gin.H{"message": "Task deleted successfully"})
+}
+
+// 批量删除任务
+func deleteTasks(c *gin.Context) {
+    var request struct {
+        IDs []string `json:"ids" binding:"required"`
+    }
+    
+    if err := c.ShouldBindJSON(&request); err != nil {
+        c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+        return
+    }
+    
+    // 从数据库批量删除
+    result := db.Delete(&Task{}, "id IN ?", request.IDs)
+    
+    // 从Redis批量删除缓存
+    for _, id := range request.IDs {
+        rdb.Del(ctx, "task:"+id)
+    }
+    
+    c.JSON(http.StatusOK, gin.H{
+        "message": fmt.Sprintf("Deleted %d tasks", result.RowsAffected),
+    })
+}
+
+// 健康检查端点
+func healthCheck(c *gin.Context) {
+    c.JSON(http.StatusOK, gin.H{
+        "status": "healthy",
+        "timestamp": time.Now().Unix(),
+        "database": "connected",
+        "redis": rdb.Ping(ctx).Err() == nil,
+    })
+}
+
+// 中间件：请求日志
+func requestLogger() gin.HandlerFunc {
+    return func(c *gin.Context) {
+        start := time.Now()
+        c.Next()
+        latency := time.Since(start)
+        log.Printf("[%s] %s %s %v", 
+            c.Request.Method, 
+            c.Request.URL.Path,
+            c.ClientIP(),
+            latency,
+        )
+    }
+}
+
+func main() {
+    // 设置Gin模式
+    gin.SetMode(gin.ReleaseMode)
+    r := gin.Default()
+    
+    // 使用中间件
+    r.Use(requestLogger())
+    r.Use(gin.Recovery())
+    
+    // API路由
+    api := r.Group("/api/v1")
+    {
+        api.GET("/health", healthCheck)
+        api.POST("/tasks", createTask)
+        api.GET("/tasks", getTasks)
+        api.GET("/tasks/:id", getTask)
+        api.PUT("/tasks/:id", updateTask)
+        api.DELETE("/tasks/:id", deleteTask)
+        api.DELETE("/tasks", deleteTasks)
+    }
+    
+    // 启动服务器
+    fmt.Println("Server starting on :8000")
+    if err := r.Run(":8000"); err != nil {
+        log.Fatal("Failed to start server:", err)
+    }
+}
+```
+
+## 运行说明
+
+1. **安装依赖**：
+```bash
+go mod init task-api
+go get github.com/gin-gonic/gin
+go get github.com/go-redis/redis/v8
+go get github.com/google/uuid
+go get gorm.io/gorm
+go get gorm.io/driver/sqlite
+```
+
+2. **运行Redis**（可选，如果不需要缓存功能可以注释掉相关代码）：
+```bash
+docker run -p 6379:6379 redis
+```
+
+3. **运行应用**：
+```bash
+go run main.go
+```
+
+## API端点说明
+
+- `GET /api/v1/health` - 健康检查
+- `GET /api/v1/tasks` - 获取任务列表（支持`?status=pending/completed`过滤）
+- `GET /api
+
+我将继续生成完整的 FastAPI 任务管理 API。以下是完整的代码实现：
+
+```python
+# main.py
+from fastapi import FastAPI, HTTPException, Depends, Query
+from pydantic import BaseModel, Field
+from typing import List, Optional, Literal
+from datetime import datetime
+from enum import Enum
+import uuid
+
+# 创建 FastAPI 应用实例
+app = FastAPI(
+    title="任务管理 API",
+    description="一个简单的任务管理 REST API",
+    version="1.0.0",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc"
+)
+
+# 数据模型
+class TaskStatus(str, Enum):
+    PENDING = "pending"
+    COMPLETED = "completed"
+
+class TaskBase(BaseModel):
+    title: str = Field(..., min_length=1, max_length=100, description="任务标题")
+    description: Optional[str] = Field(None, max_length=500, description="任务描述")
+    priority: int = Field(1, ge=1, le=5, description="优先级 (1-5)")
+
+class TaskCreate(TaskBase):
+    pass
+
+class TaskUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=100)
+    description: Optional[str] = Field(None, max_length=500)
+    priority: Optional[int] = Field(None, ge=1, le=5)
+    status: Optional[TaskStatus] = None
+
+class Task(TaskBase):
+    id: str
+    status: TaskStatus
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# 内存存储（实际项目中应使用数据库）
+class TaskStore:
+    def __init__(self):
+        self.tasks = {}
+    
+    def create_task(self, task: TaskCreate) -> Task:
+        task_id = str(uuid.uuid4())
+        now = datetime.now()
+        new_task = Task(
+            id=task_id,
+            title=task.title,
+            description=task.description,
+            priority=task.priority,
+            status=TaskStatus.PENDING,
+            created_at=now,
+            updated_at=now
+        )
+        self.tasks[task_id] = new_task
+        return new_task
+    
+    def get_task(self, task_id: str) -> Optional[Task]:
+        return self.tasks.get(task_id)
+    
+    def get_all_tasks(self, status: Optional[TaskStatus] = None) -> List[Task]:
+        tasks = list(self.tasks.values())
+        if status:
+            tasks = [task for task in tasks if task.status == status]
+        return sorted(tasks, key=lambda x: (-x.priority, x.created_at))
+    
+    def update_task(self, task_id: str, task_update: TaskUpdate) -> Optional[Task]:
+        if task_id not in self.tasks:
+            return None
+        
+        task = self.tasks[task_id]
+        update_data = task_update.dict(exclude_unset=True)
+        
+        for field, value in update_data.items():
+            setattr(task, field, value)
+        
+        task.updated_at = datetime.now()
+        return task
+    
+    def delete_task(self, task_id: str) -> bool:
+        if task_id in self.tasks:
+            del self.tasks[task_id]
+            return True
+        return False
+
+# 依赖注入
+def get_task_store():
+    return TaskStore()
+
+# API 路由
+@app.get("/api/v1/health", tags=["健康检查"])
+async def health_check():
+    """健康检查端点"""
+    return {
+        "status": "healthy",
+        "timestamp": datetime.now().isoformat(),
+        "service": "task-manager-api"
+    }
+
+@app.get("/api/v1/tasks", response_model=List[Task], tags=["任务管理"])
+async def get_tasks(
+    status: Optional[TaskStatus] = Query(None, description="按状态过滤任务"),
+    store: TaskStore = Depends(get_task_store)
+):
+    """
+    获取任务列表
+    
+    - **status**: 可选，按状态过滤 (pending/completed)
+    """
+    return store.get_all_tasks(status)
+
+@app.get("/api/v1/tasks/{task_id}", response_model=Task, tags=["任务管理"])
+async def get_task(
+    task_id: str,
+    store: TaskStore = Depends(get_task_store)
+):
+    """
+    获取单个任务详情
+    """
+    task = store.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return task
+
+@app.post("/api/v1/tasks", response_model=Task, tags=["任务管理"], status_code=201)
+async def create_task(
+    task: TaskCreate,
+    store: TaskStore = Depends(get_task_store)
+):
+    """
+    创建新任务
+    """
+    return store.create_task(task)
+
+@app.put("/api/v1/tasks/{task_id}", response_model=Task, tags=["任务管理"])
+async def update_task(
+    task_id: str,
+    task_update: TaskUpdate,
+    store: TaskStore = Depends(get_task_store)
+):
+    """
+    更新任务信息
+    """
+    updated_task = store.update_task(task_id, task_update)
+    if not updated_task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return updated_task
+
+@app.delete("/api/v1/tasks/{task_id}", tags=["任务管理"])
+async def delete_task(
+    task_id: str,
+    store: TaskStore = Depends(get_task_store)
+):
+    """
+    删除任务
+    """
+    if not store.delete_task(task_id):
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return {"message": "任务删除成功"}
+
+@app.patch("/api/v1/tasks/{task_id}/complete", response_model=Task, tags=["任务管理"])
+async def complete_task(
+    task_id: str,
+    store: TaskStore = Depends(get_task_store)
+):
+    """
+    标记任务为已完成
+    """
+    task_update = TaskUpdate(status=TaskStatus.COMPLETED)
+    updated_task = store.update_task(task_id, task_update)
+    if not updated_task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return updated_task
+
+# 中间件和错误处理
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request, exc):
+    return {
+        "error": {
+            "code": exc.status_code,
+            "message": exc.detail,
+            "timestamp": datetime.now().isoformat()
+        }
+    }
+
+# 启动应用
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=8000,
+        reload=True,
+        log_level="info"
+    )
+```
+
+```python
+# requirements.txt
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+pydantic==2.5.0
+```
+
+```python
+# test_api.py
+import pytest
+from fastapi.testclient import TestClient
+from main import app, TaskCreate, TaskStatus
+
+client = TestClient(app)
+
+def test_health_check():
+    """测试健康检查端点"""
+    response = client.get("/api/v1/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "healthy"
+    assert "timestamp" in data
+
+def test_create_task():
+    """测试创建任务"""
+    task_data = {
+        "title": "测试任务",
+        "description": "这是一个测试任务",
+        "priority": 3
+    }
+    response = client.post("/api/v1/tasks", json=task_data)
+    assert response.status_code == 201
+    data = response.json()
+    assert data["title"] == task_data["title"]
+    assert data["status"] == TaskStatus.PENDING
+    assert "id" in data
+    return data["id"]
+
+def test_get_tasks():
+    """测试获取任务列表"""
+    # 先创建几个任务
+    for i in range(3):
+        client.post("/api/v1/tasks", json={
+            "title": f"任务{i}",
+            "priority": i + 1
+        })
+    
+    # 获取所有任务
+    response = client.get("/api/v1/tasks")
+    assert response.status_code == 200
+    tasks = response.json()
+    assert isinstance(tasks, list)
+    assert len(tasks) >= 3
+    
+    # 按状态过滤
+    response = client.get("/api/v1/tasks?status=pending")
+    assert response.status_code == 200
+    pending_tasks = response.json()
+    assert all(task["status"] == "pending" for task in pending_tasks)
+
+def test_get_single_task():
+    """测试获取单个任务"""
+    # 先创建任务
+    task_id = test_create_task()
+    
+    # 获取任务
+    response = client.get(f"/api/v1/tasks/{task_id}")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["id"] == task_id
+    
+    # 测试不存在的任务
+    response = client.get("/api/v1/tasks/nonexistent")
+    assert response.status_code == 404
+
+def test_update_task():
+    """测试更新任务"""
+    task_id
+
+```python
+def test_update_task():
+    """测试更新任务"""
+    # 首先创建一个任务用于更新
+    create_response = client.post("/tasks/", json={"title": "原始任务", "description": "原始描述"})
+    assert create_response.status_code == 200
+    task_id = create_response.json()["id"]
+    
+    # 更新任务
+    update_data = {
+        "title": "更新后的任务",
+        "description": "更新后的描述",
+        "completed": True
+    }
+    response = client.put(f"/tasks/{task_id}", json=update_data)
+    assert response.status_code == 200
+    
+    data = response.json()
+    assert data["title"] == "更新后的任务"
+    assert data["description"] == "更新后的描述"
+    assert data["completed"] == True
+    assert "id" in data
+    assert "created_at" in data
+    assert "updated_at" in data
+    
+    # 验证更新后的任务可以通过GET获取
+    get_response = client.get(f"/tasks/{task_id}")
+    assert get_response.status_code == 200
+    assert get_response.json()["title"] == "更新后的任务"
+
+def test_update_nonexistent_task():
+    """测试更新不存在的任务"""
+    response = client.put("/tasks/999", json={"title": "不存在的任务"})
+    assert response.status_code == 404
+
+def test_delete_task():
+    """测试删除任务"""
+    # 首先创建一个任务
+    create_response = client.post("/tasks/", json={"title": "待删除任务"})
+    assert create_response.status_code == 200
+    task_id = create_response.json()["id"]
+    
+    # 删除任务
+    response = client.delete(f"/tasks/{task_id}")
+    assert response.status_code == 200
+    
+    # 验证任务已被删除
+    get_response = client.get(f"/tasks/{task_id}")
+    assert get_response.status_code == 404
+
+def test_delete_nonexistent_task():
+    """测试删除不存在的任务"""
+    response = client.delete("/tasks/999")
+    assert response.status_code == 404
+
+def test_list_tasks():
+    """测试获取任务列表"""
+    # 清空现有任务
+    response = client.get("/tasks/")
+    for task in response.json():
+        client.delete(f"/tasks/{task['id']}")
+    
+    # 创建几个测试任务
+    tasks_data = [
+        {"title": "任务1", "description": "描述1"},
+        {"title": "任务2", "description": "描述2", "completed": True},
+        {"title": "任务3", "description": "描述3"}
+    ]
+    
+    for task_data in tasks_data:
+        response = client.post("/tasks/", json=task_data)
+        assert response.status_code == 200
+    
+    # 获取所有任务
+    response = client.get("/tasks/")
+    assert response.status_code == 200
+    
+    tasks = response.json()
+    assert len(tasks) == 3
+    
+    # 验证任务属性
+    for task in tasks:
+        assert "id" in task
+        assert "title" in task
+        assert "description" in task
+        assert "completed" in task
+        assert "created_at" in task
+        assert "updated_at" in task
+
+def test_filter_tasks_by_completed():
+    """测试按完成状态筛选任务"""
+    # 清空现有任务
+    response = client.get("/tasks/")
+    for task in response.json():
+        client.delete(f"/tasks/{task['id']}")
+    
+    # 创建测试任务
+    tasks_data = [
+        {"title": "未完成任务1", "completed": False},
+        {"title": "已完成任务1", "completed": True},
+        {"title": "未完成任务2", "completed": False},
+        {"title": "已完成任务2", "completed": True}
+    ]
+    
+    for task_data in tasks_data:
+        response = client.post("/tasks/", json=task_data)
+        assert response.status_code == 200
+    
+    # 获取已完成的任务
+    response = client.get("/tasks/?completed=true")
+    assert response.status_code == 200
+    completed_tasks = response.json()
+    assert len(completed_tasks) == 2
+    for task in completed_tasks:
+        assert task["completed"] == True
+    
+    # 获取未完成的任务
+    response = client.get("/tasks/?completed=false")
+    assert response.status_code == 200
+    incomplete_tasks = response.json()
+    assert len(incomplete_tasks) == 2
+    for task in incomplete_tasks:
+        assert task["completed"] == False
+
+def test_search_tasks():
+    """测试搜索任务"""
+    # 清空现有任务
+    response = client.get("/tasks/")
+    for task in response.json():
+        client.delete(f"/tasks/{task['id']}")
+    
+    # 创建测试任务
+    tasks_data = [
+        {"title": "购物清单", "description": "买牛奶和面包"},
+        {"title": "学习计划", "description": "学习Python和FastAPI"},
+        {"title": "工作会议", "description": "讨论项目进度"}
+    ]
+    
+    for task_data in tasks_data:
+        response = client.post("/tasks/", json=task_data)
+        assert response.status_code == 200
+    
+    # 搜索包含"购物"的任务
+    response = client.get("/tasks/?search=购物")
+    assert response.status_code == 200
+    search_results = response.json()
+    assert len(search_results) == 1
+    assert "购物" in search_results[0]["title"]
+    
+    # 搜索包含"学习"的任务
+    response = client.get("/tasks/?search=学习")
+    assert response.status_code == 200
+    search_results = response.json()
+    assert len(search_results) == 1
+    assert "学习" in search_results[0]["title"]
+
+def test_pagination():
+    """测试分页功能"""
+    # 清空现有任务
+    response = client.get("/tasks/")
+    for task in response.json():
+        client.delete(f"/tasks/{task['id']}")
+    
+    # 创建20个测试任务
+    for i in range(20):
+        task_data = {"title": f"任务{i+1}", "description": f"描述{i+1}"}
+        response = client.post("/tasks/", json=task_data)
+        assert response.status_code == 200
+    
+    # 获取第一页，每页10条
+    response = client.get("/tasks/?skip=0&limit=10")
+    assert response.status_code == 200
+    page1 = response.json()
+    assert len(page1) == 10
+    
+    # 获取第二页
+    response = client.get("/tasks/?skip=10&limit=10")
+    assert response.status_code == 200
+    page2 = response.json()
+    assert len(page2) == 10
+    
+    # 验证两页没有重复的任务
+    page1_ids = {task["id"] for task in page1}
+    page2_ids = {task["id"] for task in page2}
+    assert len(page1_ids.intersection(page2_ids)) == 0
+
+if __name__ == "__main__":
+    # 运行所有测试
+    test_create_task()
+    test_create_task_with_minimal_data()
+    test_get_task()
+    test_get_nonexistent_task()
+    test_update_task()
+    test_update_nonexistent_task()
+    test_delete_task()
+    test_delete_nonexistent_task()
+    test_list_tasks()
+    test_filter_tasks_by_completed()
+    test_search_tasks()
+    test_pagination()
+    
+    print("所有测试通过！")
+```
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// 测试获取任务列表
+func TestGetTasks(t *testing.T) {
+	// 先创建一些测试任务
+	tasks := []Task{
+		{ID: 1, Title: "测试任务1", Description: "描述1", Completed: false},
+		{ID: 2, Title: "测试任务2", Description: "描述2", Completed: true},
+		{ID: 3, Title: "测试任务3", Description: "描述3", Completed: false},
+	}
+	
+	// 重置任务列表
+	taskList = tasks
+	
+	req := httptest.NewRequest("GET", "/tasks", nil)
+	w := httptest.NewRecorder()
+	getTasks(w, req)
+	
+	resp := w.Result()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("期望状态码 %d，实际得到 %d", http.StatusOK, resp.StatusCode)
+	}
+	
+	var result []Task
+	err := json.NewDecoder(resp.Body).Decode(&result)
+	if err != nil {
+		t.Fatalf("解析响应失败: %v", err)
+	}
+	
+	if len(result) != len(tasks) {
+		t.Errorf("期望 %d 个任务，实际得到 %d", len(tasks), len(result))
+	}
+}
+
+// 测试创建任务
+func TestCreateTask(t *testing.T) {
+	// 重置任务列表
+	taskList = []Task{}
+	nextID = 1
+	
+	taskData := `{"title": "新任务", "description": "新任务描述"}`
+	req := httptest.NewRequest("POST", "/tasks", strings.NewReader(taskData))
+	req.Header.Set("Content-Type", "application/json")
+	
+	w := httptest.NewRecorder()
+	createTask(w, req)
+	
+	resp := w.Result()
+	if resp.StatusCode != http.StatusCreated {
+		t.Errorf("期望状态码 %d，实际得到 %d", http.StatusCreated, resp.StatusCode)
+	}
+	
+	var result Task
+	err := json.NewDecoder(resp.Body).Decode(&result)
+	if err != nil {
+		t.Fatalf("解析响应失败: %v", err)
+	}
+	
+	if result.Title != "新任务" {
+		t.Errorf("期望标题 '新任务'，实际得到 '%s'", result.Title)
+	}
+	
+	if len(taskList) != 1 {
+		t.Errorf("期望任务列表有 1 个任务，实际有 %d", len(taskList))
+	}
+}
+
+// 测试获取单个任务
+func TestGetTask(t *testing.T) {
+	tasks := []Task{
+		{ID: 1, Title: "测试任务", Description: "测试描述", Completed: false},
+	}
+	taskList = tasks
+	
+	// 测试存在的任务
+	req := httptest.NewRequest("GET", "/tasks/1", nil)
+	w := httptest.NewRecorder()
+	getTask(w, req)
+	
+	resp := w.Result()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("期望状态码 %d，实际得到 %d", http.StatusOK, resp.StatusCode)
+	}
+	
+	// 测试不存在的任务
+	req = httptest.NewRequest("GET", "/tasks/999", nil)
+	w = httptest.NewRecorder()
+	getTask(w, req)
+	
+	resp = w.Result()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("期望状态码 %d，实际得到 %d", http.StatusNotFound, resp.StatusCode)
+	}
+}
+
+// 测试更新任务
+func TestUpdateTask(t *testing.T) {
+	tasks := []Task{
+		{ID: 1, Title: "原始任务", Description: "原始描述", Completed: false},
+	}
+	taskList = tasks
+	
+	updateData := `{"title": "更新后的任务", "description": "更新后的描述", "completed": true}`
+	req := httptest.NewRequest("PUT", "/tasks/1", strings.NewReader(updateData))
+	req.Header.Set("Content-Type", "application/json")
+	
+	w := httptest.NewRecorder()
+	updateTask(w, req)
+	
+	resp := w.Result()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("期望状态码 %d，实际得到 %d", http.StatusOK, resp.StatusCode)
+	}
+	
+	var result Task
+	err := json.NewDecoder(resp.Body).Decode(&result)
+	if err != nil {
+		t.Fatalf("解析响应失败: %v", err)
+	}
+	
+	if result.Title != "更新后的任务" {
+		t.Errorf("期望标题 '更新后的任务'，实际得到 '%s'", result.Title)
+	}
+	
+	if !result.Completed {
+		t.Error("期望任务已完成")
+	}
+}
+
+// 测试删除任务
+func TestDeleteTask(t *testing.T) {
+	tasks := []Task{
+		{ID: 1, Title: "待删除任务", Description: "描述", Completed: false},
+		{ID: 2, Title: "保留任务", Description: "描述", Completed: false},
+	}
+	taskList = tasks
+	
+	req := httptest.NewRequest("DELETE", "/tasks/1", nil)
+	w := httptest.NewRecorder()
+	deleteTask(w, req)
+	
+	resp := w.Result()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("期望状态码 %d，实际得到 %d", http.StatusNoContent, resp.StatusCode)
+	}
+	
+	if len(taskList) != 1 {
+		t.Errorf("期望任务列表有 1 个任务，实际有 %d", len(taskList))
+	}
+	
+	if taskList[0].ID != 2 {
+		t.Errorf("期望保留ID为2的任务")
+	}
+}
+
+// 测试按完成状态筛选任务
+func TestFilterTasksByCompleted(t *testing.T) {
+	tasks := []Task{
+		{ID: 1, Title: "未完成任务1", Completed: false},
+		{ID: 2, Title: "已完成任务1", Completed: true},
+		{ID: 3, Title: "未完成任务2", Completed: false},
+		{ID: 4, Title: "已完成任务2", Completed: true},
+	}
+	taskList = tasks
+	
+	// 测试获取已完成任务
+	req := httptest.NewRequest("GET", "/tasks?completed=true", nil)
+	w := httptest.NewRecorder()
+	getTasks(w, req)
+	
+	resp := w.Result()
+	var completedTasks []Task
+	json.NewDecoder(resp.Body).Decode(&completedTasks)
+	
+	if len(completedTasks) != 2 {
+		t.Errorf("期望 2 个已完成任务，实际得到 %d", len(completedTasks))
+	}
+	
+	// 测试获取未完成任务
+	req = httptest.NewRequest("GET", "/tasks?completed=false", nil)
+	w = httptest.NewRecorder()
+	getTasks(w, req)
+	
+	resp = w.Result()
+	var incompleteTasks []Task
+	json.NewDecoder(resp.Body).Decode(&incompleteTasks)
+	
+	if len(incompleteTasks) != 2 {
+		t.Errorf("期望 2 个未完成任务，实际得到 %d", len(incompleteTasks))
+	}
+}
+
+// 测试搜索任务
+func TestSearchTasks(t *testing.T) {
+	tasks := []Task{
+		{ID: 1, Title: "Go语言学习", Description: "学习Go语言基础", Completed: false},
+		{ID: 2, Title: "Python项目", Description: "完成Python项目", Completed: true},
+		{ID: 3, Title: "Go项目开发", Description: "开发Go项目", Completed: false},
+	}
+	taskList = tasks
+	
+	// 测试搜索"Go"
+	req := httptest.NewRequest("GET", "/tasks?search=Go", nil)
+	w := httptest.NewRecorder()
+	getTasks(w, req)
+	
+	resp := w.Result()
+	var searchResults []Task
+	json.NewDecoder(resp.Body).Decode(&searchResults)
+	
+	if len(searchResults) != 2 {
+		t.Errorf("期望搜索到 2 个任务，实际得到 %d", len(searchResults))
+	}
+}
+
+// 测试分页功能
+func TestPagination(t *testing.T) {
+	// 创建20个测试任务
+	taskList = []Task{}
+	for i := 1; i <= 20; i++ {
+		taskList = append(taskList, Task{
+			ID:          i,
+			Title:       fmt.Sprintf("任务%d", i),
+			Description: fmt.Sprintf("描述%d", i),
+			Completed:   i%2 == 0,
+			CreatedAt:   time.Now(),
+		})
+	}
+	
+	// 测试第一页，每页5条
+	req := httptest.NewRequest("GET", "/tasks?skip=0&limit=5", nil)
+	w := httptest.NewRecorder()
+	getTasks(w, req)
+	
+	resp := w.Result()
+	var page1 []Task

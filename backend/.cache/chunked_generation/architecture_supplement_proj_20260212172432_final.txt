@@ -1,0 +1,343 @@
+## 2.4 存储与I/O优化配置
+数据库的存储配置直接影响数据持久性、查询性能和恢复能力。合理的I/O规划是应对高负载的基石。
+
+### 2.4.1 表空间规划
+为不同类型的数据创建独立的表空间，实现物理存储隔离与性能优化。
+
+**1. 核心表空间规划**
+*   **`pg_default`**：存放系统目录、临时表及未指定表空间的对象。保持默认位置（`$PGDATA/base`），但需确保其所在磁盘具备良好的随机I/O能力。
+*   **`pg_global`**：存放集群范围的系统表。不可更改，位于`$PGDATA/global`。
+*   **`tbs_data` (用户数据表空间)**：
+    *   **目的**：存放核心业务表、索引。
+    *   **路径**：挂载至高性能SSD阵列（如NVMe SSD），路径如 `/data/pg_tbs_data`。
+    *   **配置**：`CREATE TABLESPACE tbs_data LOCATION '/data/pg_tbs_data';`
+*   **`tbs_archive` (归档/历史数据表空间)**：
+    *   **目的**：存放访问频率低的历史数据、审计日志表。
+    *   **路径**：可挂载至大容量、成本更低的SATA SSD或高速HDD阵列，路径如 `/archive/pg_tbs_archive`。
+*   **`tbs_temp` (临时表空间)**：
+    *   **目的**：显式指定临时文件和排序、哈希等操作的存储位置，减轻主数据盘的I/O压力。
+    *   **路径**：独立的高速SSD（最好与`WAL`日志分盘），路径如 `/fast_tmp/pg_tbs_temp`。
+    *   **配置**：
+        ```sql
+        CREATE TABLESPACE tbs_temp LOCATION '/fast_tmp/pg_tbs_temp';
+        SET temp_tablespaces = 'tbs_temp';
+        -- 在postgresql.conf中永久设置
+        temp_tablespaces = 'tbs_temp'
+        ```
+
+**2. 使用策略**
+*   创建表/索引时指定表空间：`CREATE TABLE report (...) TABLESPACE tbs_data;`
+*   分区表可将不同分区放置于不同表空间，实现冷热数据分离。
+
+### 2.4.2 页面校验与防止损坏
+*   `data_checksums = on`：**必须在初始化集群(`initdb`)时启用**。启用后，PostgreSQL会为每个数据页计算并存储校验和，在读取时验证，可及时发现因磁盘静默损坏等导致的数据错误。
+*   **注意**：启用后会有轻微的CPU开销，但这是数据完整性的关键保障，生产环境强烈建议启用。
+
+### 2.4.3 I/O相关性能参数
+**1. 预写日志（WAL）I/O**
+*   `wal_compression = on`：启用WAL压缩，减少写入磁盘的WAL数据量，降低I/O负载，尤其对文本、JSON等可压缩数据多的场景收益明显。会额外消耗少量CPU。
+*   `wal_buffers = 16MB`：默认为`shared_buffers`的1/32（但大于`32kB`，小于`16MB`）。显式设置为`16MB`可为高写入负载提供平滑的缓冲，避免频繁的WAL文件写入。
+
+**2. 后台写入与检查点**
+*   `bgwriter_delay = 10ms`：后台写入器(`bgwriter`)两次活动之间的休眠时间。默认`200ms`可能不够积极，设置为`10ms`可让其更频繁地将脏页刷出，减轻检查点压力。
+*   `bgwriter_lru_maxpages = 1000`：每次唤醒最多刷出的LRU缓冲区页数。默认`100`偏保守，提高此值可让后台写入器更积极工作。
+*   `bgwriter_flush_after = 32MB`：当后台写入器累计写入超过此值，则强制调用`fsync`。有助于平滑I/O，防止突发的大量脏页刷盘阻塞。
+
+**3. 检查点优化**
+*   `checkpoint_completion_target = 0.9`：检查点应在下次检查点启动前多久完成。默认`0.5`。设置为`0.9`意味着检查点将在90%的检查点间隔期内完成，使得脏页刷写更平缓，避免I/O尖峰。
+*   `max_wal_size = 20GB` & `min_wal_size = 5GB`：控制WAL文件总量的软上限和下限。`max_wal_size`是触发检查点的主要因素之一。设置较大的值（如`20GB`）可减少检查点频率，但会增加崩溃恢复时间(PITR)。需根据恢复时间目标(RTO)权衡。
+
+### 2.4.4 建议的监控与告警项
+*   **表空间使用率**：监控 `pg_tablespace` 与磁盘使用情况，设置超过85%的告警。
+*   **检查点统计**：监控 `pg_stat_bgwriter` 视图：
+    *   `checkpoints_timed` 与 `checkpoints_req`：若请求的检查点(`req`)占比过高，说明 `max_wal_size` 可能设置过小或负载过高。
+    *   `buffers_checkpoint` 与 `buffers_clean`：观察检查点与后台写入器刷出的缓冲区比例。
+*   **I/O延迟**：结合操作系统工具（如 `iostat`, `prometheus node_exporter`）监控数据盘和WAL盘的读写延迟（`await`, `svctm`）。
+
+---
+## 2.5 复制与高可用配置
+为满足数据安全性与服务连续性要求，必须部署流复制与高可用架构。
+
+### 2.5.1 异步流复制基础配置
+在主库(`primary`)进行以下配置（`postgresql.conf`）：
+```bash
+# 连接与认证
+listen_addresses = '*'          # 或指定主、备库IP
+port = 5432
+wal_level = replica            # 流复制必需的最小级别
+max_wal_senders = 10           # 大于等于备库数量，并留有余量
+wal_keep_size = 10240          # 在pg13+中替代wal_keep_segments，保留10240MB（10GB）的WAL日志，防止备库延迟过大时WAL被删除
+
+# 复制槽（强烈建议使用，防止备库断开后所需的WAL被删除）
+max_replication_slots = 10     # 大于等于计划使用的复制槽数量
+
+# 主库可配置为支持热备，方便故障切换后查询
+hot_standby = on
+```
+在 `pg_hba.conf` 中添加备库复制连接权限：
+```bash
+# TYPE  DATABASE        USER        ADDRESS         METHOD
+host    replication     repl_user   <standby_ip>/32 scram-sha-256
+```
+创建复制专用用户：
+```sql
+CREATE USER repl_user WITH REPLICATION LOGIN ENCRYPTED PASSWORD 'StrongPassword123!';
+```
+
+### 2.5.2 同步提交与数据一致性
+*   `synchronous_commit`：控制事务提交后返回客户端成功前，需要等待的WAL持久化级别。
+    *   **`on` (默认)**：WAL必须写入主库磁盘（或稳定存储）后才返回成功。提供强一致性。
+    *   **`remote_write`**：WAL已传送到备库操作系统缓存即可返回。比`on`稍快，但若备库崩溃可能丢失少量未刷盘数据。
+    *   **`local`**：仅需写入主库磁盘。
+    *   **`off`**：异步提交，仅写入主库缓冲区即返回。性能最好，但崩溃可能丢失最近约`wal_writer_delay`（默认200ms）内的数据。
+*   **应用建议**：
+    *   对核心交易表，在关键事务中设置 `SET synchronous_commit = on;`。
+    *   对可容忍微小延迟的数据分析操作，可设置为 `remote_write` 或 `off`。
+    *   可在 `postgresql.conf` 设置默认级别，也可在会话或事务级别动态调整。
+
+### 2.5.3 备库配置 (`postgresql.conf` on standby)
+```bash
+hot_standby = on
+primary_conninfo = 'host=<primary_ip> port=5432 user=repl_user password=StrongPassword123! application_name=standby1'
+primary_slot_name = 'standby1_slot' # 可选但建议，使用复制槽
+recovery_target_timeline = 'latest'
+# 若备库需要承担只读查询
+max_standby_archive_delay = 30s
+max_standby_streaming_delay = 30s
+hot_standby_feedback = on        # 防止主库清理备库仍需要的元组（可能导致查询冲突）
+```
+创建恢复标识文件 (`$PGDATA/standby.signal` 或 `recovery.conf
+
+`recovery.conf` 在 PostgreSQL 12 及更高版本中已被弃用，推荐使用 `standby.signal` 文件来标识实例为备库。同时，恢复配置参数移至 `postgresql.conf` 或 `postgresql.auto.conf` 中。
+
+```bash
+# 在备库数据目录创建 standby.signal 文件
+touch $PGDATA/standby.signal
+```
+
+**2. 配置主库的 `postgresql.conf`**
+在主库服务器上，需要修改以下关键参数以启用流复制：
+
+```ini
+# 连接设置 - 确保主库监听所有接口或特定网络
+listen_addresses = '*'          # 或主库IP，逗号分隔列表
+port = 5432                     # 默认端口
+
+# 复制设置
+max_wal_senders = 10            # 最大WAL发送进程数，需大于等于备库数量
+wal_keep_size = 1GB             # 保留的WAL段最小大小，防止备库落后时被清理
+# 或使用复制槽（推荐，更可靠）
+max_replication_slots = 10      # 最大复制槽数量
+
+# 归档设置（可选但强烈建议，用于基础备份和点-in-时间恢复）
+archive_mode = on
+archive_command = 'test ! -f /path/to/archive/%f && cp %p /path/to/archive/%f'
+```
+
+**3. 配置主库的 `pg_hba.conf`**
+在主库的 `pg_hba.conf` 文件中，添加一条规则允许备库以复制用户连接：
+
+```ini
+# 允许备库IP地址（例如 192.168.1.100）以replication用户通过流复制协议连接
+host    replication     repl_user        192.168.1.100/32        md5
+# 如果网络可信任，也可以允许整个子网
+# host    replication     repl_user        192.168.1.0/24         md5
+```
+
+**4. 配置备库的 `postgresql.conf`**
+在备库服务器上，除了上述提到的 `hot_standby = on` 外，还需配置恢复参数。在 `postgresql.conf` 或单独的 `postgresql.auto.conf` 中设置：
+
+```ini
+# 备库连接信息
+primary_conninfo = 'host=<primary_host> port=5432 user=repl_user password=<repl_password> application_name=standby1'
+# 例如：primary_conninfo = 'host=192.168.1.50 port=5432 user=repl_user password=SecurePass123 application_name=standby1'
+
+# 恢复目标设置（默认流复制到最新）
+recovery_target_timeline = 'latest'
+
+# 复制槽使用（可选，但推荐用于自动WAL保留管理）
+primary_slot_name = 'standby1_slot'
+```
+
+**5. 创建基础备份并启动备库**
+使用 `pg_basebackup` 工具从主库获取数据目录的物理副本：
+
+```bash
+# 在备库服务器上执行，清空备库数据目录（假设为空或已备份）
+pg_basebackup -h <primary_host> -p 5432 -U repl_user -D $PGDATA -Fp -Xs -P -R
+# 参数说明：
+# -h: 主库主机名/IP
+# -p: 主库端口
+# -U: 复制用户
+# -D: 目标数据目录
+# -Fp: 格式为纯文件（plain）
+# -Xs: 在备份期间流传输WAL
+# -P: 显示进度
+# -R: 自动创建 standby.signal 并写入 primary_conninfo 到 postgresql.auto.conf
+```
+
+备份完成后，启动备库服务：
+
+```bash
+pg_ctl -D $PGDATA start
+```
+
+**6. 验证流复制状态**
+在主库上查询复制状态：
+
+```sql
+-- 查看发送进程和复制状态
+SELECT pid, usename, application_name, client_addr, state, sync_state
+FROM pg_stat_replication;
+
+-- 预期看到备库连接信息，state 应为 'streaming'，sync_state 表示同步模式（async/sync）
+```
+
+在备库上验证恢复状态：
+
+```sql
+-- 查看恢复进程和WAL接收状态
+SELECT pid, status, receiver_host, receiver_port, conninfo
+FROM pg_stat_wal_receiver;
+
+-- 检查备库是否处于恢复模式
+SELECT pg_is_in_recovery();
+-- 返回 true 表示正在恢复（即作为备库运行）
+```
+
+### 四、高可用与故障转移方案
+
+**1. 同步复制与数据一致性**
+PostgreSQL 支持同步复制，确保事务在主库和至少一个备库上持久化后才向客户端返回成功。
+
+```ini
+# 在主库 postgresql.conf 中配置
+synchronous_standby_names = 'standby1'  # 指定同步备库的 application_name
+# 或多个备库：'FIRST 2 (standby1, standby2, standby3)'  # 前2个为同步
+```
+
+**2. 自动故障转移**
+通常需要借助外部工具实现自动故障转移，常用方案包括：
+
+- **Patroni**：基于 Python 的模板化高可用解决方案，集成 ZooKeeper、etcd 或 Consul。
+- **pg_auto_failover**：由 PostgreSQL 开发者维护的自动化故障转移工具。
+- **Repmgr**：流行的复制管理工具，支持自动故障转移和监控。
+
+**3. 读写分离与负载均衡**
+- 使用连接池工具（如 **PgBouncer**、**pgpool-II**）将读请求路由到备库。
+- 在应用层实现逻辑，将 SELECT 查询发送到备库，写操作发送到主库。
+
+### 五、监控与维护
+
+**1. 关键监控指标**
+- **复制延迟**：`pg_stat_replication` 中的 `write_lag`、`flush_lag`、`replay_lag`。
+- **WAL 生成与传输**：监控归档目录和流复制状态。
+- **备库查询性能**：`pg_stat_activity` 和 `pg_stat_statements`。
+
+**2. 日常维护操作**
+- **添加新备库**：使用 `pg_basebackup` 从现有主库或备库克隆。
+- **重新同步落后备库**：若复制延迟过大，可能需要重新进行基础备份。
+- **版本升级**：使用逻辑复制或逐级升级方式，最小化停机时间。
+
+### 六、注意事项与最佳实践
+
+1. **网络与安全**：确保主备间网络低延迟、高带宽；使用 SSL 加密复制连接。
+2. **监控告警**：设置复制延迟、连接状态等关键指标的告警阈值。
+3. **定期测试故障转移**：在生产环境之外验证故障转移流程的可靠性。
+4. **备份策略**：即使有多个备库，仍需定期对主库进行逻辑或物理备份。
+5. **资源规划**：备库硬件配置应不低于主库，特别是 I/O 和 CPU 资源。
+
+### 总结
+
+PostgreSQL 流复制提供了强大、灵活的数据同步机制，是构建高可用 PostgreSQL 集群的基石。通过合理配置同步/异步复制、结合自动故障转移工具和负载均衡方案，可以构建出满足不同业务需求的可靠数据库架构。在实际部署中，应充分考虑网络拓扑、性能要求和故障恢复目标，选择最适合的复制策略和工具链。
+
+## 5. 高可用与容灾架构设计
+
+### 5.1 基于复制的高可用架构模式
+
+#### 5.1.1 主-从（主-备）架构
+这是最常见的模式，适用于读多写少的场景。
+*   **架构描述**：一个主节点（Master）处理所有写操作和部分读操作，一个或多个从节点（Slave）通过复制同步主节点的数据，并承担读请求。
+*   **故障转移**：主节点故障时，需通过手动或工具（如Orchestrator, MHA）将一个从节点提升为新主。
+*   **优点**：结构简单，从节点可扩展读能力，并提供数据冗余。
+*   **缺点**：故障转移期间有短暂服务中断；主节点是写性能和单点故障的瓶颈。
+
+#### 5.1.2 主-主架构
+*   **架构描述**：两个或多个节点均可处理写请求，并相互复制数据。
+*   **适用场景**：需要跨地域写或极高写可用性的场景，需应用层处理数据冲突或进行分片以避免冲突。
+*   **优点**：写高可用，无单点故障。
+*   **缺点**：数据冲突处理复杂，对应用设计要求高；所有节点间需要低延迟网络，成本高。
+
+#### 5.1.3 多副本集群架构（如MySQL Group Replication, MongoDB Replica Set）
+*   **架构描述**：基于Paxos、Raft等共识协议，构建一个通常包含3个或以上节点的集群。数据写入需在多数节点上达成一致。
+*   **故障转移**：内置自动故障检测与主节点选举机制，故障转移对应用透明（需配合连接器）。
+*   **优点**：强一致性保证，自动故障转移，高可用性高。
+*   **缺点**：写性能受网络往返延迟影响；需要至少3个节点。
+
+### 5.2 容灾与异地多活设计
+
+#### 5.2.1 同城容灾（同城双活/主备）
+*   **目标**：应对数据中心级故障。
+*   **部署**：在同城两个机房部署数据库集群（如主从或集群模式），网络延迟通常在1-3ms内。
+*   **数据同步**：可采用**同步复制**（如MySQL半同步复制）确保RPO≈0，或低延迟的异步复制（RPO为秒级）。
+*   **流量切换**：依赖GSLB（全局负载均衡）或VIP漂移实现应用流量的快速切换。
+
+#### 5.2.2 异地容灾（异地只读/异步备库）
+*   **目标**：应对城市级灾难。
+*   **部署**：在异地机房部署一个或多个异步复制的从库。
+*   **数据同步**：由于网络延迟（通常>10ms），必须使用**异步复制**。RPO取决于复制延迟，可能从秒级到分钟级。
+*   **启用流程**：灾难发生时，需手动或在监控系统驱动下，将异地从库提升为主库，并修改应用连接配置。此过程涉及数据一致性校验，恢复时间（RTO）较长。
+
+#### 5.2.3 异地多活
+*   **目标**：不仅容灾，还要实现异地机房同时提供服务，提升资源利用率和用户体验。
+*   **核心挑战**：数据冲突与一致性。
+*   **常见方案**：
+    1.  **应用分片（单元化）**：将用户或业务按维度（如用户ID哈希）划分到不同地域的数据库实例，每个地域的实例是其他地域实例的从库。写操作定向到本地主库，读操作可本地化。这是最可行的方案。
+    2.  **双向同步与冲突解决**：在两地部署可写的数据库，并通过双向复制工具（如Tungsten Replicator）同步数据。必须在应用层或中间件层实现冲突检测与解决策略（如“最后写入获胜”、时间戳、业务规则合并），复杂度极高。
+
+### 5.3 故障转移与恢复策略
+
+#### 5.3.1 故障检测
+*   **方法**：基于心跳机制（如每秒一次`SELECT 1`）、复制延迟监控、服务器性能指标（CPU、IO、连接数）进行综合判断。
+*   **工具**：Prometheus + Alertmanager, Consul, Zabbix，或数据库高可用工具内置检测。
+
+#### 5.3.2 自动故障转移流程
+一个健壮的自动故障转移（Auto-Failover）流程应包含以下步骤：
+1.  **确认故障**：通过多个探测点、多次重试避免网络抖动导致的误判。
+2.  **拓扑重构**：
+    *   隔离旧主（防止“脑裂”：出现两个可写的主节点）。
+    *   根据预设策略（如复制延迟最小、机器配置最高）从健康的从节点中选举新主。
+    *   将其它从节点指向新主，重建复制拓扑。
+3.  **应用透明切换**：
+    *   **VIP/DNS漂移**：将虚拟IP或域名记录指向新主节点。
+    *   **代理层更新**：通知负载均衡器或数据库连接中间件（如ProxySQL, MaxScale）更新后端路由。
+4.  **事后处理与恢复**：
+    *   将故障旧主下线检修。
+    *   修复后，可作为新主的从库重新加入集群。
+
+#### 5.3.3 恢复计划
+*   **RTO/RPO目标定义**：根据业务重要性明确恢复时间目标和数据丢失容忍度。
+*   **演练**：定期进行故障转移演练，包括计划内切换（维护）和模拟故障切换。
+*   **回滚方案**：当故障转移后出现不可预期问题时，应有明确的回滚至原状态的步骤。
+
+### 5.4 负载均衡与读写分离
+
+#### 5.4.1 读负载均衡
+*   **目的**：将读请求分散到多个从库，提升整体读吞吐量。
+*   **实现方式**：
+    1.  **应用层实现**：在应用配置中列出从库地址，使用随机、轮询等策略选择连接。缺点：配置不灵活，无法感知从库状态。
+    2.  **代理中间件**：使用数据库代理（如 **ProxySQL**, **MaxScale**, **HAProxy**）作为统一入口。代理负责健康检查、路由读请求到健康的从库，写请求到主库。**这是推荐的生产级方案**。
+    3.  **DNS轮询**：为多个从库IP配置同一个域名。简单但无法实现细粒度健康检查和权重分配。
+
+#### 5.4.2 写高可用与负载均衡
+*   **目的**：在主节点故障时，自动将写流量路由到新的主节点。
+*   **实现方式**：通常与故障转移工具结合。
+    *   **VIP漂移**：Keepalived等工具将虚拟IP从故障主节点绑定到新主节点。
+    *   **代理层自动发现**：ProxySQL等代理与集群管理工具（如Orchestrator）集成，自动更新写组的路由目标。
+
+#### 5.4.3 注意事项
+*   **复制延迟**：读负载均衡必须考虑主从复制延迟。对一致性要求高的读请求（如读后写）应强制路由到主库（“写后读”一致性）。
+*   **权重分配**：可根据从库的硬件配置设置不同的读权重。
+*   **连接池管理**：代理中间件应具备连接池功能，减少应用与数据库的直接连接开销。
+
+通过上述高可用与容灾架构的组合设计，并结合自动化的故障转移与负载均衡策略，可以构建出从同城故障到异地灾难的不同级别的业务连续性保障体系。架构师需要根据业务的SLA要求、技术团队能力和基础设施条件，做出平衡与选择。

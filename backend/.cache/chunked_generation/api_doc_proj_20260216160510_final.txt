@@ -1,0 +1,336 @@
+# 项目管理系统 RESTful API 文档
+
+## 1. API 基础信息
+
+### Base URL
+```
+https://api.project-management.com/v1
+```
+
+### 认证方式
+- 使用 Bearer Token 认证
+- 在请求头中添加：`Authorization: Bearer <access_token>`
+- Token 通过登录接口获取，有效期 24 小时
+
+### 响应格式
+所有响应均为 JSON 格式，包含以下字段：
+
+**成功响应示例：**
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    // 实际数据
+  },
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+**错误响应示例：**
+```json
+{
+  "code": 401,
+  "message": "Unauthorized",
+  "data": null,
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+## 2. 认证接口
+
+### 2.1 用户注册
+**POST** `/auth/register`
+
+**请求体：**
+```json
+{
+  "username": "john_doe",
+  "email": "john@example.com",
+  "password": "SecurePass123!",
+  "full_name": "John Doe",
+  "role": "member" // 可选: admin, manager, member
+}
+```
+
+**响应：**
+```json
+{
+  "code": 201,
+  "message": "User registered successfully",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "created_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+### 2.2 用户登录
+**POST** `/auth/login`
+
+**请求体：**
+```json
+{
+  "email": "john@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Login successful",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "expires_in": 86400,
+    "token_type": "Bearer",
+    "user": {
+      "id": "user_123",
+      "username": "john_doe",
+      "email": "john@example.com",
+      "role": "member"
+    }
+  }
+}
+```
+
+### 2.3 刷新 Token
+**POST** `/auth/refresh`
+
+**请求头：**
+```
+Authorization: Bearer <refresh_token>
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Token refreshed",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "expires_in": 86400,
+    "token_type": "Bearer"
+  }
+}
+```
+
+## 3. 用户管理接口
+
+### 3.1 获取用户列表
+**GET** `/users`
+
+**查询参数：**
+- `page` (可选): 页码，默认 1
+- `limit` (可选): 每页数量，默认 20
+- `role` (可选): 按角色过滤
+- `search` (可选): 搜索用户名或邮箱
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "items": [
+      {
+        "id": "user_123",
+        "username": "john_doe",
+        "email": "john@example.com",
+        "full_name": "John Doe",
+        "role": "member",
+        "created_at": "2024-01-15T10:30:00Z",
+        "updated_at": "2024-01-15T10:30:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 150,
+      "page": 1,
+      "limit": 20,
+      "pages": 8
+    }
+  }
+}
+```
+
+### 3.2 获取单个用户
+**GET** `/users/{id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe",
+    "role": "member",
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+### 3.3 更新用户信息
+**PUT** `/users/{id}`
+
+**请求体：**
+```json
+{
+  "full_name": "John Doe Updated",
+  "role": "manager"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "User updated successfully",
+  "data": {
+    "id": "user_123",
+    "username": "john_doe",
+    "email": "john@example.com",
+    "full_name": "John Doe Updated",
+    "role": "manager",
+    "updated_at": "2024-01-15T11:30:00Z"
+  }
+}
+```
+
+### 3.4 删除用户
+**DELETE** `/users/{id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "User deleted successfully",
+  "data": null
+}
+```
+
+## 4. 项目管理接口
+
+### 4.1 创建项目
+**POST** `/projects`
+
+**请求体：**
+```json
+{
+  "name": "Website Redesign",
+  "description": "Redesign company website with modern UI",
+  "status": "planning", // planning, active, on_hold, completed, cancelled
+  "start_date": "2024-02-01",
+  "end_date": "2024-06-30",
+  "budget": 50000,
+  "manager_id": "user_123",
+  "members": ["user_456", "user_789"]
+}
+```
+
+**响应：**
+```json
+{
+  "code": 201,
+  "message": "Project created successfully",
+  "data": {
+    "id": "proj_001",
+    "name": "Website Redesign",
+    "description": "Redesign company website with modern UI",
+    "status": "planning",
+    "start_date": "2024-02-01",
+    "end_date": "2024-06-30",
+    "budget": 50000,
+    "manager": {
+      "id": "user_123",
+      "name": "John Doe"
+    },
+    "members": [
+      {
+        "id": "user_456",
+        "name": "Jane Smith"
+      },
+      {
+        "id": "user_789",
+        "name": "Bob Johnson"
+      }
+    ],
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+### 4.2 获取项目列表
+**GET** `/projects`
+
+**查询参数：**
+- `page` (可选): 页码
+- `limit` (可选): 每页数量
+- `status` (可选): 按状态过滤
+- `manager_id` (可选): 按项目经理过滤
+- `search` (可选): 搜索项目名称
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "items": [
+      {
+        "id": "proj_001",
+        "name": "Website Redesign",
+        "description": "Redesign company website with modern UI",
+        "status": "planning",
+        "progress": 0,
+        "start_date": "2024-02-01",
+        "end_date": "2024-06-30",
+        "manager": {
+          "id": "user_123",
+          "name": "John Doe"
+        },
+        "task_count": 0,
+        "completed_tasks": 0
+      }
+    ],
+    "pagination": {
+      "total": 45,
+      "page": 1,
+      "limit": 20,
+      "pages": 3
+    }
+  }
+}
+```
+
+### 4.3 获取单个项目详情
+**GET** `/projects/{id}`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "id": "proj_001",
+    "name": "Website Redesign",
+    "description": "Redesign company website with modern
+
+design and improved user experience.",
+    "status": "in_progress",
+    "start_date": "2024-01-15",
+    "due_date": "2024-06-30",
+    "budget": 50000,
+    "client_id": "client_789",
+    "team_lead": "user_456"
+  }

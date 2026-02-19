@@ -1,0 +1,681 @@
+# 项目管理系统 RESTful API 文档
+
+## 1. API 基础信息
+
+### Base URL
+```
+https://api.project-management.com/v1
+```
+
+所有 API 请求均以此为基础路径。
+
+### 认证方式
+本 API 使用基于 JWT (JSON Web Token) 的 Bearer Token 认证。
+
+**请求头示例：**
+```http
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+### 响应格式
+所有响应均采用 JSON 格式，包含以下结构：
+
+**成功响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    // 实际数据
+  },
+  "meta": {
+    // 分页元数据（仅列表接口）
+  }
+}
+```
+
+**错误响应：**
+```json
+{
+  "code": 400,
+  "message": "Bad Request",
+  "errors": [
+    {
+      "field": "email",
+      "message": "邮箱格式不正确"
+    }
+  ]
+}
+```
+
+## 2. 认证接口
+
+### 2.1 用户注册
+注册新用户账户。
+
+**Endpoint:** `POST /auth/register`
+
+**请求体：**
+```json
+{
+  "email": "user@example.com",
+  "password": "SecurePass123!",
+  "username": "john_doe",
+  "full_name": "John Doe"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 201,
+  "message": "User registered successfully",
+  "data": {
+    "id": "usr_123456789",
+    "email": "user@example.com",
+    "username": "john_doe",
+    "full_name": "John Doe",
+    "created_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+### 2.2 用户登录
+获取访问令牌。
+
+**Endpoint:** `POST /auth/login`
+
+**请求体：**
+```json
+{
+  "email": "user@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Login successful",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 3600,
+    "user": {
+      "id": "usr_123456789",
+      "email": "user@example.com",
+      "username": "john_doe",
+      "full_name": "John Doe"
+    }
+  }
+}
+```
+
+### 2.3 刷新访问令牌
+使用刷新令牌获取新的访问令牌。
+
+**Endpoint:** `POST /auth/refresh`
+
+**请求头：**
+```http
+Authorization: Bearer {refresh_token}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Token refreshed successfully",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "Bearer",
+    "expires_in": 3600
+  }
+}
+```
+
+## 3. 用户管理接口
+
+### 3.1 获取用户列表
+获取所有用户（需要管理员权限）。
+
+**Endpoint:** `GET /users`
+
+**查询参数：**
+- `page` (可选): 页码，默认 1
+- `limit` (可选): 每页数量，默认 20，最大 100
+- `search` (可选): 搜索关键词（用户名、邮箱、全名）
+- `role` (可选): 角色过滤（admin, manager, member）
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": [
+    {
+      "id": "usr_123456789",
+      "email": "user@example.com",
+      "username": "john_doe",
+      "full_name": "John Doe",
+      "role": "member",
+      "status": "active",
+      "created_at": "2024-01-15T10:30:00Z",
+      "updated_at": "2024-01-15T10:30:00Z"
+    }
+  ],
+  "meta": {
+    "page": 1,
+    "limit": 20,
+    "total": 150,
+    "total_pages": 8
+  }
+}
+```
+
+### 3.2 获取当前用户信息
+获取当前认证用户的信息。
+
+**Endpoint:** `GET /users/me`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "id": "usr_123456789",
+    "email": "user@example.com",
+    "username": "john_doe",
+    "full_name": "John Doe",
+    "role": "member",
+    "status": "active",
+    "email_verified": true,
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+### 3.3 获取指定用户信息
+获取指定用户的信息。
+
+**Endpoint:** `GET /users/{user_id}`
+
+**路径参数：**
+- `user_id`: 用户 ID
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "id": "usr_123456789",
+    "username": "john_doe",
+    "full_name": "John Doe",
+    "role": "member",
+    "status": "active",
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+### 3.4 更新用户信息
+更新当前用户的信息。
+
+**Endpoint:** `PUT /users/me`
+
+**请求体：**
+```json
+{
+  "full_name": "John Doe Updated",
+  "avatar_url": "https://example.com/avatar.jpg"
+}
+```
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "User updated successfully",
+  "data": {
+    "id": "usr_123456789",
+    "email": "user@example.com",
+    "username": "john_doe",
+    "full_name": "John Doe Updated",
+    "avatar_url": "https://example.com/avatar.jpg",
+    "updated_at": "2024-01-15T11:30:00Z"
+  }
+}
+```
+
+### 3.5 删除用户
+删除当前用户账户。
+
+**Endpoint:** `DELETE /users/me`
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "User deleted successfully"
+}
+```
+
+## 4. 项目管理接口
+
+### 4.1 创建项目
+创建新项目。
+
+**Endpoint:** `POST /projects`
+
+**请求体：**
+```json
+{
+  "name": "Website Redesign",
+  "description": "Redesign company website with modern UI/UX",
+  "status": "planning",
+  "start_date": "2024-02-01",
+  "end_date": "2024-06-30",
+  "budget": 50000,
+  "currency": "USD",
+  "tags": ["web", "design", "development"]
+}
+```
+
+**响应：**
+```json
+{
+  "code": 201,
+  "message": "Project created successfully",
+  "data": {
+    "id": "prj_123456789",
+    "name": "Website Redesign",
+    "description": "Redesign company website with modern UI/UX",
+    "status": "planning",
+    "owner_id": "usr_123456789",
+    "start_date": "2024-02-01",
+    "end_date": "2024-06-30",
+    "budget": 50000,
+    "currency": "USD",
+    "tags": ["web", "design", "development"],
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+### 4.2 获取项目列表
+获取所有项目。
+
+**Endpoint:** `GET /projects`
+
+**查询参数：**
+- `page` (可选): 页码，默认 1
+- `limit` (可选): 每页数量，默认 20
+- `status` (可选): 项目状态过滤
+- `owner_id` (可选): 项目负责人过滤
+- `search` (可选): 项目名称搜索
+
+**响应：**
+```json
+{
+  "code": 200,
+  "message": "Success",
+  "data": [
+    {
+      "
+
+"id": 1,
+      "name": "项目A",
+      "description": "这是一个示例项目",
+      "status": "active",
+      "created_at": "2023-10-01T10:00:00Z",
+      "updated_at": "2023-10-05T14:30:00Z"
+    },
+    {
+      "id": 2,
+      "name": "项目B",
+      "description": "另一个示例项目",
+      "status": "inactive",
+      "created_at": "2023-09-15T09:20:00Z",
+      "updated_at": "2023-10-10T11:15:00Z"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total": 2,
+    "total_pages": 1
+  }
+}
+```
+
+**响应字段说明：**
+| 字段名 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `code` | Integer | 响应状态码，200表示成功 |
+| `message` | String | 响应消息 |
+| `data` | Array\<Object\> | 项目对象列表 |
+| `data[].id` | Integer | 项目唯一标识 |
+| `data[].name` | String | 项目名称 |
+| `data[].description` | String | 项目描述 |
+| `data[].status` | String | 项目状态，枚举值：`active`(活跃), `inactive`(停用) |
+| `data[].created_at` | String | 项目创建时间，ISO 8601格式 |
+| `data[].updated_at` | String | 项目最后更新时间，ISO 8601格式 |
+| `pagination` | Object | 分页信息 |
+| `pagination.page` | Integer | 当前页码 |
+| `pagination.page_size` | Integer | 每页记录数 |
+| `pagination.total` | Integer | 总记录数 |
+| `pagination.total_pages` | Integer | 总页数 |
+
+**错误状态码：**
+| 状态码 | 说明 |
+| :--- | :--- |
+| 400 | 请求参数错误（如`page`小于1） |
+| 401 | 未授权，缺少或无效的Token |
+| 500 | 服务器内部错误 |
+
+---
+
+### 2. 创建项目
+创建一个新的项目。
+
+**请求：**
+- **方法：** `POST`
+- **路径：** `/api/v1/projects`
+- **Headers：**
+  - `Content-Type: application/json`
+  - `Authorization: Bearer <access_token>`
+- **Body：**
+```json
+{
+  "name": "新项目名称",
+  "description": "新项目的详细描述",
+  "status": "active"
+}
+```
+
+**请求字段说明：**
+| 字段名 | 类型 | 必填 | 说明 | 约束 |
+| :--- | :--- | :--- | :--- | :--- |
+| `name` | String | 是 | 项目名称 | 长度1-100字符 |
+| `description` | String | 否 | 项目描述 | 长度不超过500字符 |
+| `status` | String | 否 | 项目初始状态 | 枚举值：`active`, `inactive`，默认为`active` |
+
+**响应：**
+- **成功 (201 Created):**
+```json
+{
+  "code": 201,
+  "message": "Project created successfully",
+  "data": {
+    "id": 3,
+    "name": "新项目名称",
+    "description": "新项目的详细描述",
+    "status": "active",
+    "created_at": "2023-10-26T08:00:00Z",
+    "updated_at": "2023-10-26T08:00:00Z"
+  }
+}
+```
+- **失败 (400 Bad Request):** 请求体验证失败，例如名称重复或字段格式错误。
+
+### 4.3 删除用户组
+删除指定的用户组。
+
+**Endpoint:** `DELETE /api/v1/user-groups/{group_id}`
+
+**请求参数:**
+
+| 参数名 | 位置 | 类型 | 必填 | 描述 |
+| :--- | :--- | :--- | :--- | :--- |
+| `group_id` | Path | String | 是 | 要删除的用户组ID。 |
+
+**请求头:**
+- `Authorization: Bearer <access_token>` (必需)
+
+**响应:**
+
+- **成功 (204 No Content):** 用户组删除成功，响应体为空。
+- **失败 (404 Not Found):** 指定的用户组ID不存在。
+- **失败 (403 Forbidden):** 用户没有删除此用户组的权限。
+
+---
+
+### 4.4 为用户组分配成员
+为指定的用户组添加一个或多个成员。
+
+**Endpoint:** `POST /api/v1/user-groups/{group_id}/members`
+
+**请求参数:**
+
+| 参数名 | 位置 | 类型 | 必填 | 描述 |
+| :--- | :--- | :--- | :--- | :--- |
+| `group_id` | Path | String | 是 | 目标用户组ID。 |
+
+**请求体 (application/json):**
+```json
+{
+  "user_ids": ["user_12345", "user_67890"]
+}
+```
+
+| 字段 | 类型 | 必填 | 描述 |
+| :--- | :--- | :--- | :--- |
+| `user_ids` | Array\<String\> | 是 | 要添加到组中的用户ID列表。 |
+
+**请求头:**
+- `Authorization: Bearer <access_token>` (必需)
+
+**响应:**
+
+- **成功 (200 OK):** 成员添加成功。返回更新后的用户组详情。
+```json
+{
+  "id": "group_abc123",
+  "name": "项目管理员",
+  "description": "负责管理项目核心设置",
+  "member_count": 15,
+  "permissions": [...],
+  "created_at": "2023-10-25T10:00:00Z",
+  "updated_at": "2023-10-26T09:15:00Z"
+}
+```
+- **失败 (404 Not Found):** 指定的用户组ID或部分用户ID不存在。
+- **失败 (400 Bad Request):** 请求体验证失败（如`user_ids`为空或格式错误）。
+
+---
+
+### 4.5 从用户组移除成员
+从指定的用户组中移除一个或多个成员。
+
+**Endpoint:** `DELETE /api/v1/user-groups/{group_id}/members`
+
+**请求参数:**
+
+| 参数名 | 位置 | 类型 | 必填 | 描述 |
+| :--- | :--- | :--- | :--- | :--- |
+| `group_id` | Path | String | 是 | 目标用户组ID。 |
+
+**请求体 (application/json):**
+```json
+{
+  "user_ids": ["user_12345"]
+}
+```
+
+| 字段 | 类型 | 必填 | 描述 |
+| :--- | :--- | :--- | :--- |
+| `user_ids` | Array\<String\> | 是 | 要从组中移除的用户ID列表。 |
+
+**请求头:**
+- `Authorization: Bearer <access_token>` (必需)
+
+**响应:**
+
+- **成功 (200 OK):** 成员移除成功。返回更新后的用户组详情（格式同 4.4）。
+- **失败 (404 Not Found):** 指定的用户组ID不存在，或部分用户ID不在该组中。
+- **失败 (400 Bad Request):** 请求体验证失败。
+
+---
+
+## 5. 权限管理
+此模块用于管理系统中的权限点（Permissions）和访问控制列表（ACL）。
+
+### 5.1 获取所有权限点
+获取系统中定义的所有可用权限点列表。
+
+**Endpoint:** `GET /api/v1/permissions`
+
+**查询参数:**
+
+| 参数名 | 类型 | 必填 | 描述 |
+| :--- | :--- | :--- | :--- |
+| `resource` | String | 否 | 按资源类型过滤权限点（如 `user`, `project`）。 |
+| `action` | String | 否 | 按操作类型过滤权限点（如 `read`, `write`, `delete`）。 |
+| `page` | Integer | 否 | 页码，默认为 1。 |
+| `limit` | Integer | 否 | 每页数量，默认为 20，最大 100。 |
+
+**请求头:**
+- `Authorization: Bearer <access_token>` (必需)
+
+**响应:**
+
+- **成功 (200 OK):**
+```json
+{
+  "data": [
+    {
+      "id": "perm_user_read",
+      "name": "读取用户信息",
+      "description": "允许查看用户的基本资料",
+      "resource": "user",
+      "action": "read",
+      "scope": "global"
+    },
+    {
+      "id": "perm_project_write",
+      "name": "编辑项目",
+      "description": "允许修改项目信息",
+      "resource": "project",
+      "action": "write",
+      "scope": "project"
+    }
+  ],
+  "pagination": {
+    "total": 45,
+    "page": 1,
+    "limit": 20,
+    "total_pages": 3
+  }
+}
+```
+- **失败 (403 Forbidden):** 用户无权查看权限列表。
+
+---
+
+### 5.2 检查用户权限
+检查当前用户或指定用户是否拥有特定权限。
+
+**Endpoint:** `POST /api/v1/permissions/check`
+
+**请求体 (application/json):**
+```json
+{
+  "user_id": "optional_user_123", // 可选，不提供则检查当前用户
+  "permissions": [
+    {
+      "resource": "project",
+      "action": "delete",
+      "resource_id": "project_xyz" // 可选，用于资源级权限检查
+    },
+    {
+      "resource": "user",
+      "action": "read"
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 必填 | 描述 |
+| :--- | :--- | :--- | :--- |
+| `user_id` | String | 否 | 要检查的目标用户ID。若为空，则检查 `access_token` 对应的当前用户。 |
+| `permissions` | Array\<Object\> | 是 | 要检查的权限描述对象数组。 |
+| `permissions[].resource` | String | 是 | 资源类型。 |
+| `permissions[].action` | String | 是 | 操作类型。 |
+| `permissions[].resource_id` | String | 否 | 具体的资源实例ID。用于细粒度权限检查。 |
+
+**请求头:**
+- `Authorization: Bearer <access_token>` (必需)
+
+**响应:**
+
+- **成功 (200 OK):** 返回权限检查结果。
+```json
+{
+  "has_all": false, // 是否拥有所有请求检查的权限
+  "results": [
+    {
+      "resource": "project",
+      "action": "delete",
+      "resource_id": "project_xyz",
+      "granted": false, // 是否被授权
+      "reason": "用户不属于项目管理员组" // 如果granted为false，提供原因（可选）
+    },
+    {
+      "resource": "user",
+      "action": "read",
+      "resource_id": null,
+      "granted": true
+    }
+  ]
+}
+```
+- **失败 (400 Bad Request):** 请求体格式错误。
+- **失败 (404 Not Found):** 当提供了 `user_id` 但该用户不存在时。
+
+---
+
+## 6. 错误处理
+所有API端点使用标准的HTTP状态码，并在错误时返回一致的错误响应体。
+
+**通用错误响应格式 (application/json):**
+```json
+{
+  "error": {
+    "code": "ERROR_CODE", // 应用特定的错误代码
+    "message": "人类可读的错误描述",
+    "details": { // 可选，包含验证错误等额外信息
+      "field_name": ["错误详情1", "错误详情2"]
+    },
+    "request_id": "req_abc123xyz" // 用于追踪的请求ID
+  }
+}
+```
+
+**常见HTTP状态码及含义:**
+- `200 OK`: 请求成功。
+- `201 Created`: 资源创建成功。
+- `204 No Content`: 请求成功，无返回内容。
+- `400 Bad Request`: 请求参数或格式错误。
+- `401 Unauthorized`: 认证失败或未提供认证信息。
+- `403 Forbidden`: 认证成功但权限不足。
+- `404 Not Found`: 请求的资源不存在。
+- `409 Conflict`: 资源状态冲突（如重复创建）。
+- `429 Too Many Requests`: 请求频率超限。
+- `500 Internal Server Error`: 服务器内部错误。
+
+---
+
+## 7. 分页与过滤
+所有返回列表的接口（如获取用户列表、用户组列表）均支持分页和通用过滤。
+
+**通用查询参数:**
+| 参数名 | 类型 | 描述 |
+| :--- | :--- | :--- |
+| `page` | Integer | 页码，

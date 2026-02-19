@@ -1,0 +1,1061 @@
+```python
+"""
+今日头条爬虫系统数据模型
+使用 Pydantic v2 进行数据验证和序列化
+"""
+
+from datetime import datetime
+from typing import List, Optional, Dict, Any, Union
+from enum import Enum
+from pydantic import BaseModel, Field, validator, ConfigDict, field_validator
+from pydantic.types import constr, PositiveInt
+import re
+
+
+class CrawlStatus(str, Enum):
+    """爬取状态枚举"""
+    PENDING = "pending"  # 等待爬取
+    PROCESSING = "processing"  # 爬取中
+    SUCCESS = "success"  # 爬取成功
+    FAILED = "failed"  # 爬取失败
+    SKIPPED = "skipped"  # 跳过（已存在或不符合条件）
+
+
+class DataSource(str, Enum):
+    """数据来源枚举"""
+    ARTICLE = "article"  # 文章
+    COMMENT = "comment"  # 评论
+    USER = "user"  # 用户
+
+
+class ExportFormat(str, Enum):
+    """导出格式枚举"""
+    CSV = "csv"
+    EXCEL = "excel"
+    JSON = "json"
+
+
+class BaseCrawlModel(BaseModel):
+    """基础爬取模型"""
+    model_config = ConfigDict(
+        from_attributes=True,  # 支持从ORM对象转换
+        populate_by_name=True,  # 支持别名填充
+        arbitrary_types_allowed=True,  # 允许任意类型
+        validate_assignment=True,  # 赋值时验证
+    )
+
+    # 基础字段
+    id: Optional[str] = Field(
+        default=None,
+        description="唯一标识符",
+        examples=["article_123456", "user_789012"]
+    )
+    source_url: str = Field(
+        ...,
+        description="数据来源URL",
+        max_length=500,
+        examples=["https://www.toutiao.com/article/123456/"]
+    )
+    crawl_time: datetime = Field(
+        default_factory=datetime.now,
+        description="爬取时间"
+    )
+    status: CrawlStatus = Field(
+        default=CrawlStatus.PENDING,
+        description="爬取状态"
+    )
+    data_source: DataSource = Field(
+        ...,
+        description="数据来源类型"
+    )
+
+    @field_validator('source_url')
+    @classmethod
+    def validate_url(cls, v: str) -> str:
+        """验证URL格式"""
+        if not v.startswith(('http://', 'https://')):
+            raise ValueError('URL必须以http://或https://开头')
+        if len(v) > 500:
+            raise ValueError('URL长度不能超过500个字符')
+        return v.strip()
+
+
+class UserModel(BaseCrawlModel):
+    """用户信息模型"""
+    username: str = Field(
+        ...,
+        description="用户名",
+        min_length=1,
+        max_length=100,
+        examples=["今日头条用户"]
+    )
+    user_id: str = Field(
+        ...,
+        description="用户ID",
+        min_length=1,
+        max_length=50,
+        examples=["user_123456"]
+    )
+    nickname: Optional[str] = Field(
+        default=None,
+        description="用户昵称",
+        max_length=100,
+        examples=["头条小助手"]
+    )
+    avatar_url: Optional[str] = Field(
+        default=None,
+        description="头像URL",
+        max_length=500,
+        examples=["https://p3.toutiaoimg.com/avatar.jpg"]
+    )
+    description: Optional[str] = Field(
+        default=None,
+        description="个人描述",
+        max_length=500,
+        examples=["热爱分享，传递价值"]
+    )
+    followers_count: int = Field(
+        default=0,
+        description="粉丝数",
+        ge=0,
+        examples=[1000]
+    )
+    following_count: int = Field(
+        default=0,
+        description="关注数",
+        ge=0,
+        examples=[200]
+    )
+    article_count: int = Field(
+        default=0,
+        description="文章数",
+        ge=0,
+        examples=[50]
+    )
+    verified: bool = Field(
+        default=False,
+        description="是否认证"
+    )
+    verification_info: Optional[str] = Field(
+        default=None,
+        description="认证信息",
+        max_length=200,
+        examples=["头条优质创作者"]
+    )
+    registration_time: Optional[datetime] = Field(
+        default=None,
+        description="注册时间"
+    )
+    last_active_time: Optional[datetime] = Field(
+        default=None,
+        description="最后活跃时间"
+    )
+    article_urls: List[str] = Field(
+        default_factory=list,
+        description="文章URL列表",
+        examples=[["https://www.toutiao.com/article/123456/"]]
+    )
+    extra_info: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="额外信息"
+    )
+
+    @field_validator('user_id')
+    @classmethod
+    def validate_user_id(cls, v: str) -> str:
+        """验证用户ID"""
+        if not re.match(r'^[a-zA-Z0-9_\-]+$', v):
+            raise ValueError('用户ID只能包含字母、数字、下划线和连字符')
+        return v
+
+    @field_validator('followers_count', 'following_count', 'article_count')
+    @classmethod
+    def validate_count(cls, v: int) -> int:
+        """验证数量字段"""
+        if v < 0:
+            raise ValueError('数量不能为负数')
+        if v > 1000000000:  # 10亿上限
+            raise ValueError('数量过大，请检查数据')
+        return v
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转换为字典格式"""
+        return self.model_dump(exclude_none=True)
+
+    def to_export_format(self) -> Dict[str, Any]:
+        """转换为导出格式"""
+        data = self.model_dump(exclude_none=True)
+        # 处理时间字段
+        for field in ['crawl_time', 'registration_time', 'last_active_time']:
+            if field in data and data[field]:
+                data[field] = data[field].isoformat()
+        return data
+
+
+class ArticleModel(BaseCrawlModel):
+    """文章信息模型"""
+    title: str = Field(
+        ...,
+        description="文章标题",
+        min_length=1,
+        max_length=200,
+        examples=["今日头条最新动态"]
+    )
+    content: str = Field(
+        ...,
+        description="文章内容",
+        min_length=1,
+        examples=["这里是文章内容..."]
+    )
+    author_id: str = Field(
+        ...,
+        description="作者ID",
+        min_length=1,
+        max_length=50,
+        examples=["user_123456"]
+    )
+    author_name: str = Field(
+        ...,
+        description="作者名称",
+        min_length=1,
+        max_length=100,
+        examples=["今日头条用户"]
+    )
+    publish_time: datetime = Field(
+        ...,
+        description="发布时间"
+    )
+    update_time: Optional[datetime] = Field(
+        default=None,
+        description="更新时间"
+    )
+    read_count: int = Field(
+        default=0,
+        description="阅读量",
+        ge=0,
+        examples=[10000]
+    )
+    like_count: int = Field(
+        default=0,
+        description="点赞数",
+        ge=0,
+        examples=[500]
+    )
+    comment_count: int = Field(
+        default=0,
+        description="评论数",
+        ge=0,
+        examples=[100]
+    )
+    collect_count: int = Field(
+        default=0,
+        description="收藏数",
+        ge=0,
+        examples=[50]
+    )
+    share_count: int = Field(
+        default=0,
+        description="分享数",
+        ge=0,
+        examples=[200]
+    )
+    category: Optional[str] = Field(
+        default=None,
+        description="文章分类",
+        max_length=50,
+        examples=["科技", "娱乐", "体育"]
+    )
+    tags: List[str] = Field(
+        default_factory=list,
+        description="文章标签",
+        examples=[["科技", "互联网", "AI"]]
+    )
+    images: List[str] = Field(
+        default_factory=list,
+        description="图片URL列表",
+        examples=[["https://p3.toutiaoimg.com/image1.jpg"]]
+    )
+    videos: List[str] = Field(
+        default_factory=list,
+        description="视频URL列表"
+    )
+    is_original: bool = Field(
+        default=False,
+        description="是否原创"
+    )
+    is_top: bool = Field(
+        default=False,
+        description="是否置顶"
+    )
+    is_hot: bool = Field(
+        default=False,
+        description="是否热门"
+    )
+    summary: Optional[str] = Field(
+        default=None,
+        description="文章摘要",
+        max_length=500
+    )
+    keywords: List[str] = Field(
+        default_factory=list,
+        description="关键词"
+    )
+    extra_info: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="额外信息"
+    )
+
+    @field_validator('title')
+    @classmethod
+    def validate_title(cls, v: str) -> str:
+        """验证标题
+
+if not v.strip():
+            raise ValueError('标题不能为空')
+        if len(v) > 100:
+            raise ValueError('标题长度不能超过100个字符')
+        return v.strip()
+
+    @field_validator('content')
+    @classmethod
+    def validate_content(cls, v: str) -> str:
+        """验证内容"""
+        if not v.strip():
+            raise ValueError('内容不能为空')
+        if len(v) > 10000:
+            raise ValueError('内容长度不能超过10000个字符')
+        return v.strip()
+
+    @field_validator('tags')
+    @classmethod
+    def validate_tags(cls, v: list[str]) -> list[str]:
+        """验证标签"""
+        if len(v) > 10:
+            raise ValueError('标签数量不能超过10个')
+        
+        # 清理标签：去除空白，转换为小写
+        cleaned_tags = []
+        for tag in v:
+            tag = tag.strip().lower()
+            if tag and tag not in cleaned_tags:
+                cleaned_tags.append(tag)
+        
+        return cleaned_tags
+
+    @field_validator('status')
+    @classmethod
+    def validate_status(cls, v: str) -> str:
+        """验证状态"""
+        valid_statuses = ['draft', 'published', 'archived']
+        if v not in valid_statuses:
+            raise ValueError(f'状态必须是以下之一: {", ".join(valid_statuses)}')
+        return v
+
+    @field_validator('publish_date')
+    @classmethod
+    def validate_publish_date(cls, v: Optional[datetime]) -> Optional[datetime]:
+        """验证发布日期"""
+        if v and v > datetime.now():
+            raise ValueError('发布日期不能是未来时间')
+        return v
+
+    @model_validator(mode='after')
+    def validate_publish_logic(self) -> 'Article':
+        """验证发布逻辑一致性"""
+        if self.status == 'published' and not self.publish_date:
+            raise ValueError('已发布的文章必须设置发布日期')
+        
+        if self.status == 'draft' and self.publish_date:
+            raise ValueError('草稿文章不应设置发布日期')
+        
+        return self
+
+    def to_dict(self) -> dict:
+        """转换为字典"""
+        return self.model_dump()
+
+    @classmethod
+    def from_dict(cls, data: dict) -> 'Article':
+        """从字典创建实例"""
+        return cls(**data)
+
+    def update(self, **kwargs) -> 'Article':
+        """更新文章属性"""
+        update_data = self.model_dump()
+        update_data.update(kwargs)
+        return self.__class__(**update_data)
+
+    def publish(self) -> 'Article':
+        """发布文章"""
+        if self.status == 'published':
+            return self
+        
+        return self.update(
+            status='published',
+            publish_date=datetime.now()
+        )
+
+    def archive(self) -> 'Article':
+        """归档文章"""
+        return self.update(status='archived')
+
+# 使用示例
+if __name__ == "__main__":
+    # 创建草稿文章
+    draft_article = Article(
+        title="Python数据验证指南",
+        content="本文介绍如何使用Pydantic进行数据验证...",
+        author="张三",
+        tags=["python", "pydantic", "validation"]
+    )
+    print(f"草稿文章: {draft_article.to_dict()}")
+    
+    # 发布文章
+    published_article = draft_article.publish()
+    print(f"已发布文章: {published_article.to_dict()}")
+    
+    # 验证错误示例
+    try:
+        invalid_article = Article(
+            title="",  # 空标题
+            content="测试内容",
+            author="李四",
+            tags=["tag"] * 15  # 过多标签
+        )
+    except ValueError as e:
+        print(f"验证错误: {e}")
+
+```python
+    # 测试嵌套模型验证
+    try:
+        # 创建嵌套的帖子数据
+        nested_post = Post(
+            title="嵌套帖子测试",
+            content="这是一个包含用户和标签的完整帖子",
+            author=User(
+                username="testuser",
+                email="test@example.com",
+                age=25,
+                is_active=True
+            ),
+            tags=["python", "fastapi", "pydantic"]
+        )
+        print(f"嵌套帖子创建成功: {nested_post.title}")
+        print(f"作者用户名: {nested_post.author.username}")
+        print(f"标签数量: {len(nested_post.tags)}")
+    except ValueError as e:
+        print(f"嵌套模型验证错误: {e}")
+
+    # 测试部分更新（使用exclude_unset）
+    print("\n=== 部分更新测试 ===")
+    original_post = Post(
+        title="原始标题",
+        content="原始内容",
+        author=User(
+            username="author1",
+            email="author1@example.com",
+            age=30
+        ),
+        tags=["tag1", "tag2"]
+    )
+    
+    # 只更新标题，其他字段保持不变
+    update_data = {"title": "更新后的标题"}
+    updated_post = original_post.copy(update=update_data)
+    print(f"原始标题: {original_post.title}")
+    print(f"更新后标题: {updated_post.title}")
+    print(f"内容保持不变: {updated_post.content == original_post.content}")
+
+    # 测试模型导出
+    print("\n=== 模型导出测试 ===")
+    post_dict = updated_post.dict()
+    print(f"导出为字典: {post_dict}")
+    
+    post_json = updated_post.json()
+    print(f"导出为JSON: {post_json[:100]}...")  # 只显示前100个字符
+
+    # 测试模型配置选项
+    print("\n=== 模型配置测试 ===")
+    
+    # 使用exclude排除字段
+    post_dict_exclude = updated_post.dict(exclude={"tags"})
+    print(f"排除tags字段: {post_dict_exclude}")
+    
+    # 使用include只包含特定字段
+    post_dict_include = updated_post.dict(include={"title", "content"})
+    print(f"只包含title和content: {post_dict_include}")
+
+    # 测试验证器的高级用法
+    print("\n=== 高级验证器测试 ===")
+    
+    class AdvancedPost(Post):
+        @validator('title')
+        def title_must_contain_keyword(cls, v):
+            required_keywords = ['教程', '指南', '分享']
+            if not any(keyword in v for keyword in required_keywords):
+                raise ValueError(f'标题必须包含以下关键词之一: {required_keywords}')
+            return v
+        
+        @validator('content', pre=True)
+        def clean_content(cls, v):
+            # 预处理：去除多余空格
+            if isinstance(v, str):
+                return ' '.join(v.split())
+            return v
+
+    try:
+        advanced_post = AdvancedPost(
+            title="Python编程教程",
+            content="这是一篇  关于   Python   的   教程",
+            author=User(
+                username="advanced_user",
+                email="advanced@example.com",
+                age=28
+            ),
+            tags=["python", "tutorial"]
+        )
+        print(f"高级验证通过: {advanced_post.title}")
+        print(f"清理后内容: {advanced_post.content}")
+    except ValueError as e:
+        print(f"高级验证错误: {e}")
+
+    # 测试自定义错误消息
+    print("\n=== 自定义错误消息测试 ===")
+    
+    class PostWithCustomErrors(Post):
+        class Config:
+            @classmethod
+            def get_field_info(cls, field_name: str):
+                field_info = super().get_field_info(field_name)
+                # 为特定字段添加自定义错误消息
+                custom_messages = {
+                    "title": "标题不能为空且长度必须在3-100字符之间",
+                    "tags": "标签数量必须在1-10个之间"
+                }
+                if field_name in custom_messages:
+                    field_info["error_messages"] = {
+                        "value_error": custom_messages[field_name]
+                    }
+                return field_info
+
+    try:
+        PostWithCustomErrors(
+            title="AB",  # 太短
+            content="测试内容",
+            author=User(
+                username="test",
+                email="test@example.com",
+                age=25
+            ),
+            tags=[]
+        )
+    except ValueError as e:
+        print(f"自定义错误: {e}")
+
+    print("\n=== 所有测试完成 ===")
+
+if __name__ == "__main__":
+    main()
+```
+
+```python
+# 继续上面的测试代码
+
+def test_advanced_features():
+    """测试高级特性"""
+    print("\n=== 测试高级特性 ===")
+    
+    # 1. 测试动态默认值
+    print("\n1. 测试动态默认值:")
+    from datetime import datetime
+    
+    class DynamicModel(BaseModel):
+        created_at: datetime = Field(default_factory=datetime.now)
+        version: str = Field(default_factory=lambda: f"v1.0.{datetime.now().microsecond}")
+        
+    dynamic_instance = DynamicModel()
+    print(f"动态创建时间: {dynamic_instance.created_at}")
+    print(f"动态版本号: {dynamic_instance.version}")
+    
+    # 2. 测试别名
+    print("\n2. 测试别名:")
+    class AliasModel(BaseModel):
+        user_name: str = Field(..., alias="userName")
+        user_age: int = Field(..., alias="userAge")
+        
+        class Config:
+            allow_population_by_field_name = True
+            
+    alias_data = {"userName": "张三", "userAge": 25}
+    alias_instance = AliasModel(**alias_data)
+    print(f"通过别名创建: {alias_instance}")
+    print(f"原始字段名访问: {alias_instance.user_name}")
+    
+    # 3. 测试排除字段
+    print("\n3. 测试排除字段:")
+    class ExcludeModel(BaseModel):
+        public_data: str
+        secret_key: str = Field(exclude=True)
+        internal_id: int = Field(default=0, exclude=True)
+        
+    exclude_instance = ExcludeModel(public_data="公开信息", secret_key="secret123")
+    print(f"实例包含所有字段: {exclude_instance}")
+    print(f"转换为字典时排除字段: {exclude_instance.dict()}")
+    
+    # 4. 测试自定义验证器
+    print("\n4. 测试自定义验证器:")
+    from pydantic import validator
+    
+    class CustomValidatorModel(BaseModel):
+        username: str
+        password: str
+        confirm_password: str
+        
+        @validator('confirm_password')
+        def passwords_match(cls, v, values):
+            if 'password' in values and v != values['password']:
+                raise ValueError('密码不匹配')
+            return v
+            
+        @validator('password')
+        def password_strength(cls, v):
+            if len(v) < 8:
+                raise ValueError('密码长度至少8位')
+            if not any(c.isdigit() for c in v):
+                raise ValueError('密码必须包含数字')
+            return v
+            
+    try:
+        valid_password = CustomValidatorModel(
+            username="testuser",
+            password="secure123",
+            confirm_password="secure123"
+        )
+        print(f"有效密码: {valid_password}")
+        
+        invalid_password = CustomValidatorModel(
+            username="testuser",
+            password="weak",
+            confirm_password="weak"
+        )
+    except ValidationError as e:
+        print(f"密码验证错误: {e}")
+        
+    # 5. 测试根验证器
+    print("\n5. 测试根验证器:")
+    from pydantic import root_validator
+    
+    class RootValidatorModel(BaseModel):
+        start_date: datetime
+        end_date: datetime
+        
+        @root_validator
+        def validate_dates(cls, values):
+            start = values.get('start_date')
+            end = values.get('end_date')
+            
+            if start and end and end < start:
+                raise ValueError('结束日期不能早于开始日期')
+            return values
+            
+    try:
+        valid_dates = RootValidatorModel(
+            start_date=datetime(2024, 1, 1),
+            end_date=datetime(2024, 12, 31)
+        )
+        print(f"有效日期范围: {valid_dates}")
+        
+        invalid_dates = RootValidatorModel(
+            start_date=datetime(2024, 12, 31),
+            end_date=datetime(2024, 1, 1)
+        )
+    except ValidationError as e:
+        print(f"日期验证错误: {e}")
+
+def test_performance():
+    """测试性能"""
+    print("\n=== 测试性能 ===")
+    
+    import time
+    import statistics
+    
+    class PerformanceModel(BaseModel):
+        id: int
+        name: str
+        value: float
+        tags: List[str]
+        metadata: Dict[str, Any]
+        
+    # 准备测试数据
+    test_data = {
+        "id": 1,
+        "name": "test",
+        "value": 3.14,
+        "tags": ["tag1", "tag2", "tag3"],
+        "metadata": {"key1": "value1", "key2": 123}
+    }
+    
+    # 测试创建实例的性能
+    times = []
+    for _ in range(1000):
+        start = time.perf_counter()
+        PerformanceModel(**test_data)
+        end = time.perf_counter()
+        times.append((end - start) * 1000)  # 转换为毫秒
+        
+    avg_time = statistics.mean(times)
+    min_time = min(times)
+    max_time = max(times)
+    
+    print(f"创建1000个实例的性能测试:")
+    print(f"平均时间: {avg_time:.3f} 毫秒")
+    print(f"最短时间: {min_time:.3f} 毫秒")
+    print(f"最长时间: {max_time:.3f} 毫秒")
+    
+    # 测试序列化性能
+    instance = PerformanceModel(**test_data)
+    
+    serialize_times = []
+    for _ in range(1000):
+        start = time.perf_counter()
+        instance.dict()
+        end = time.perf_counter()
+        serialize_times.append((end - start) * 1000)
+        
+    avg_serialize = statistics.mean(serialize_times)
+    print(f"\n序列化1000次的性能测试:")
+    print(f"平均序列化时间: {avg_serialize:.3f} 毫秒")
+
+def test_integration():
+    """测试与其他库的集成"""
+    print("\n=== 测试与其他库的集成 ===")
+    
+    # 1. 与 FastAPI 集成示例
+    print("\n1. FastAPI 集成示例:")
+    try:
+        from fastapi import FastAPI, HTTPException
+        from fastapi.testclient import TestClient
+        
+        app = FastAPI()
+        
+        class Item(BaseModel):
+            name: str
+            price: float
+            quantity: int = 1
+            
+        @app.post("/items/")
+        async def create_item(item: Item):
+            return {
+                "message": "商品创建成功",
+                "total": item.price * item.quantity,
+                "item": item.dict()
+            }
+            
+        @app.get("/items/{item_id}")
+        async def get_item(item_id: int, q: Optional[str] = None):
+            return {
+                "item_id": item_id,
+                "query": q,
+                "item": Item(name="示例商品", price=99.9).dict()
+            }
+            
+        # 测试 API
+        client = TestClient(app)
+        
+        # 测试 POST 请求
+        response = client.post("/items/", json={
+            "name": "笔记本电脑",
+            "price": 5999.99,
+            "quantity": 2
+        })
+        print(f"POST 响应: {response.status_code}")
+        print(f"响应数据: {response.json()}")
+        
+        # 测试 GET 请求
+        response = client.get("/items/123?q=test")
+        print(f"\nGET 响应: {response.status_code}")
+        print(f"响应数据: {response.json()}")
+        
+    except ImportError:
+        print("FastAPI 未安装，跳过集成测试")
+        
+    # 2. 与 SQLAlchemy 集成示例
+    print("\n2. SQLAlchemy 集成示例:")
+    try:
+        from sqlalchemy import Column, Integer, String, Float, create_engine
+        from sqlalchemy.ext.declarative import declarative_base
+        from sqlalchemy.orm import sessionmaker
+        from pydantic_sqlalchemy import sqlalchemy_to_pydantic
+        
+        Base = declarative_base()
+        
+        class ProductDB(Base):
+            __tablename__ = "products"
+            
+            id = Column(Integer, primary_key=True, index=True)
+            name = Column(String(100), nullable=False)
+            price = Column(Float, nullable=False)
+            category = Column(String(50))
+            
+        # 创建 Pydantic 模型
+        ProductModel = sqlalchemy_to_pydantic(ProductDB)
+        
+        # 测试模型
+        product_data = {
+            "name": "智能手机",
+            "price": 2999.99,
+            "category": "电子产品"
+        }
+        
+        product = ProductModel(**product_data)
+        print(f"从 SQLAlchemy 模型生成的 Pydantic 模型:")
+        print(f"实例: {product}")
+        print(f"字段: {product.__fields__.keys()}")
+        
+    except ImportError:
+        print("SQLAlchemy 或 pydantic-sqlalchemy 未安装，跳过集成测试")
+
+def main():
+    """主函数"""
+    print("=== Pydantic 高级测试套件 ===")
+    
+    # 运行所有测试
+    test_advanced_features()
+
+```python
+if __name__ == "__main__":
+    main()
+```
+
+```python
+# 扩展功能：自定义验证器装饰器
+from pydantic import validator, root_validator
+from typing import Optional
+
+class AdvancedUser(BaseModel):
+    username: str
+    email: str
+    age: int
+    password: str
+    confirm_password: str
+    
+    @validator('username')
+    def username_must_contain_letter(cls, v):
+        if not any(c.isalpha() for c in v):
+            raise ValueError('用户名必须包含至少一个字母')
+        return v
+    
+    @validator('email')
+    def email_must_be_valid(cls, v):
+        if '@' not in v or '.' not in v.split('@')[-1]:
+            raise ValueError('邮箱格式无效')
+        return v.lower()
+    
+    @validator('confirm_password')
+    def passwords_match(cls, v, values):
+        if 'password' in values and v != values['password']:
+            raise ValueError('密码不匹配')
+        return v
+    
+    @root_validator(pre=True)
+    def check_age_and_username(cls, values):
+        age = values.get('age')
+        username = values.get('username')
+        
+        if age and age < 18 and 'admin' in username.lower():
+            raise ValueError('未成年人不能使用admin用户名')
+        return values
+
+# 测试自定义验证器
+def test_custom_validators():
+    print("\n=== 测试自定义验证器 ===")
+    
+    # 有效数据
+    try:
+        user = AdvancedUser(
+            username="john123",
+            email="john@example.com",
+            age=25,
+            password="secret123",
+            confirm_password="secret123"
+        )
+        print(f"✓ 有效用户创建成功: {user.username}")
+    except ValidationError as e:
+        print(f"✗ 意外错误: {e}")
+    
+    # 无效数据 - 密码不匹配
+    try:
+        AdvancedUser(
+            username="jane456",
+            email="jane@example.com",
+            age=30,
+            password="pass123",
+            confirm_password="different"
+        )
+    except ValidationError as e:
+        print(f"✓ 正确捕获密码不匹配错误: {e.errors()[0]['msg']}")
+    
+    # 无效数据 - 未成年人使用admin用户名
+    try:
+        AdvancedUser(
+            username="AdminTeen",
+            email="teen@example.com",
+            age=16,
+            password="pass123",
+            confirm_password="pass123"
+        )
+    except ValidationError as e:
+        print(f"✓ 正确捕获年龄限制错误: {e.errors()[0]['msg']}")
+
+# 扩展功能：配置类
+class ConfigExample(BaseModel):
+    class Config:
+        # 允许额外字段
+        extra = 'allow'
+        
+        # 字段别名
+        allow_population_by_field_name = True
+        
+        # JSON模式配置
+        schema_extra = {
+            "example": {
+                "name": "示例配置",
+                "value": 100
+            }
+        }
+    
+    name: str
+    value: int = 100
+
+# 测试配置功能
+def test_config_features():
+    print("\n=== 测试模型配置 ===")
+    
+    # 测试额外字段
+    data = {"name": "测试", "value": 50, "extra_field": "额外数据"}
+    config = ConfigExample(**data)
+    print(f"✓ 允许额外字段: {config.extra_field}")
+    
+    # 测试字段别名
+    config2 = ConfigExample(name="别名测试", value=75)
+    json_data = config2.dict(by_alias=False)
+    print(f"✓ 字段别名配置: {json_data}")
+
+# 扩展功能：继承和组合
+class BaseEntity(BaseModel):
+    id: UUID = Field(default_factory=uuid4)
+    created_at: datetime = Field(default_factory=datetime.now)
+    updated_at: Optional[datetime] = None
+    
+    class Config:
+        json_encoders = {
+            datetime: lambda v: v.isoformat(),
+            UUID: lambda v: str(v)
+        }
+
+class Product(BaseEntity):
+    name: str
+    price: float
+    category: str
+    in_stock: bool = True
+    
+    @validator('price')
+    def price_must_be_positive(cls, v):
+        if v <= 0:
+            raise ValueError('价格必须为正数')
+        return v
+
+class Order(BaseEntity):
+    customer_id: UUID
+    products: List[Product]
+    total_amount: float
+    
+    @root_validator
+    def calculate_total(cls, values):
+        products = values.get('products', [])
+        if products:
+            total = sum(p.price for p in products)
+            values['total_amount'] = total
+        return values
+
+# 测试继承和组合
+def test_inheritance_composition():
+    print("\n=== 测试继承和组合 ===")
+    
+    # 创建产品
+    product1 = Product(name="笔记本电脑", price=999.99, category="电子产品")
+    product2 = Product(name="鼠标", price=29.99, category="电子产品")
+    
+    # 创建订单
+    order = Order(
+        customer_id=uuid4(),
+        products=[product1, product2]
+    )
+    
+    print(f"✓ 订单创建成功:")
+    print(f"  订单ID: {order.id}")
+    print(f"  创建时间: {order.created_at}")
+    print(f"  产品数量: {len(order.products)}")
+    print(f"  总金额: ${order.total_amount:.2f}")
+    
+    # 测试JSON序列化
+    order_json = order.json()
+    print(f"✓ JSON序列化成功 (长度: {len(order_json)} 字符)")
+
+# 扩展功能：高级字段类型
+from pydantic import SecretStr, SecretBytes, condecimal, conint
+from decimal import Decimal
+
+class SecurityConfig(BaseModel):
+    api_key: SecretStr
+    private_key: SecretBytes
+    max_retries: conint(ge=1, le=10) = 3
+    timeout: condecimal(gt=0, decimal_places=2) = Decimal('30.00')
+    
+    def show_sensitive_data(self):
+        return {
+            "api_key": self.api_key.get_secret_value(),
+            "private_key": self.api_key.get_secret_value(),
+            "max_retries": self.max_retries,
+            "timeout": float(self.timeout)
+        }
+
+# 测试高级字段类型
+def test_advanced_field_types():
+    print("\n=== 测试高级字段类型 ===")
+    
+    config = SecurityConfig(
+        api_key="supersecret123",
+        private_key=b"binarysecret",
+        max_retries=5,
+        timeout="45.50"
+    )
+    
+    print(f"✓ 安全配置创建成功")
+    print(f"  API密钥 (隐藏): {config.api_key}")
+    print(f"  最大重试次数: {config.max_retries}")
+    print(f"  超时时间: {config.timeout}")
+    
+    # 显示敏感数据
+    sensitive = config.show_sensitive_data()
+    print(f"✓ 敏感数据访问: API密钥={sensitive['api_key'][:8]}...")
+
+# 更新主测试函数
+def test_advanced_features():
+    """运行所有高级功能测试"""
+    test_basic_validation()
+    test_nested_models()
+    test_dynamic_models()
+    test_custom_validators()
+    test_config_features()
+    test_inheritance_composition()
+    test_advanced_field_types()
+    
+    print("\n" + "="*50)
+    print("所有测试完成！✓")
+    print("="*50)
+
+# 运行主函数
+if __name__ == "__main__":
+    main()
+```
