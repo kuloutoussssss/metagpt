@@ -40,20 +40,23 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# 项目数据
+# 运行时生成的文件
 projects/
-data/
+projects/**/src/
+data/*.db
+data/*.sqlite
+backend/data/temp_chunks/
+backend/data/cache/
+backend/.cache/
+backend/logs/
 logs/
-*.db
-*.sqlite
+*.log
+*.tmp
 
 # 环境变量
 .env
 .env.local
 .env.*.local
-
-# 日志
-*.log
 
 # 测试
 .pytest_cache/
@@ -63,7 +66,6 @@ htmlcov/
 # 系统文件
 .DS_Store
 Thumbs.db
-*.tmp
 *.bak
 
 # 临时文件夹
